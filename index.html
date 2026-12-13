@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>PDF Reader</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header class="toolbar">
+      <button id="open-btn" title="Open PDF (Ctrl+O)">Open</button>
+      <span class="sep"></span>
+      <button id="prev-btn" title="Previous page" disabled>&#9650;</button>
+      <input id="page-input" type="number" min="1" value="1" disabled />
+      <span id="page-count">/ 0</span>
+      <button id="next-btn" title="Next page" disabled>&#9660;</button>
+      <span class="sep"></span>
+      <button id="zoom-out-btn" title="Zoom out (Ctrl+-)" disabled>&minus;</button>
+      <span id="zoom-label">100%</span>
+      <button id="zoom-in-btn" title="Zoom in (Ctrl+=)" disabled>+</button>
+      <button id="fit-btn" title="Fit to width" disabled>Fit width</button>
+      <span class="spacer"></span>
+      <!-- Planned features: wired up in later milestones -->
+      <button id="export-word-btn" disabled title="Coming soon">Export to Word</button>
+      <button id="export-image-btn" disabled title="Coming soon">Export as image</button>
+      <button id="share-btn" disabled title="Coming soon">Share</button>
+    </header>
+    <main id="viewer">
+      <div id="empty-state">
+        <p>Open a PDF to start reading.</p>
+        <p class="hint">Click <strong>Open</strong>, press <kbd>Ctrl</kbd>+<kbd>O</kbd>, or drop a PDF onto this window.</p>
+      </div>
+      <div id="pages"></div>
+    </main>
+    <footer id="status"></footer>
+  </body>
+</html>

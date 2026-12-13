@@ -1,0 +1,51 @@
+# PDF Reader
+
+A fast, lightweight, **read-only** PDF reader for Windows. No accounts, no upsells, no "edit with Pro" banners: just open a PDF and read it.
+
+Built with [Tauri 2](https://tauri.app) (small native Windows app using the built-in WebView2) and [pdf.js](https://mozilla.github.io/pdf.js/) (Mozilla's PDF renderer, the one inside Firefox).
+
+## Scope
+
+| Feature | Status |
+| --- | --- |
+| Open a PDF (button, `Ctrl+O`, or drag and drop) | ✅ Done |
+| Continuous scroll, page jump, prev/next, `PgUp`/`PgDn` | ✅ Done |
+| Zoom in/out (`Ctrl +` / `Ctrl -`), fit to width | ✅ Done |
+| Text search inside the PDF | Planned |
+| Export to Word (.docx) | Planned |
+| Export pages as images (PNG/JPG) | Planned |
+| Share button (Windows share sheet / email) | Planned |
+| Set as default PDF app (open files from Explorer) | Planned |
+
+**Out of scope:** editing PDFs (text, annotations, forms, signatures). This app only reads.
+
+## Run it on Windows
+
+One-time setup (see the [Tauri prerequisites](https://tauri.app/start/prerequisites/#windows)):
+
+1. Install [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload.
+2. WebView2 is already on Windows 10 and 11.
+3. Install [Rust](https://www.rust-lang.org/tools/install) (`rustup`, default MSVC toolchain).
+4. Install [Node.js](https://nodejs.org) 22 LTS or newer.
+
+Then, in this folder:
+
+```powershell
+npm install
+npm run tauri dev      # opens the app with live reload
+npm run tauri build    # makes an installer in src-tauri\target\release\bundle\
+```
+
+**No setup at all:** every push to `main` builds a Windows installer on GitHub Actions. Open the **Actions** tab, pick the latest **Windows build** run, and download `pdf-reader-windows-installer`.
+
+## Project layout
+
+```
+index.html            UI shell (toolbar + viewer)
+src/main.ts           Opening files, rendering pages with pdf.js, zoom and navigation
+src/styles.css        Styles (follows Windows light/dark mode)
+src-tauri/            Native Windows side (Rust): window, file dialog, file reading
+  tauri.conf.json     App name, window size, installer settings
+  capabilities/       What the UI is allowed to do (open dialog, read .pdf files only)
+.github/workflows/    Windows installer build
+```
