@@ -1,16 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: open a PDF via the file picker and read it (read-only).",
+  "description": "Capability for the main window: open a PDF via the file picker and read it (read-only). No static fs scope: only files picked in the dialog or dropped on the window are readable.",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "core:window:allow-set-title",
     "dialog:allow-open",
-    "fs:allow-read-file",
-    {
-      "identifier": "fs:scope",
-      "allow": [{ "path": "**/*.pdf" }, { "path": "**/*.PDF" }]
-    }
+    "fs:allow-read-file"
   ]
 }
