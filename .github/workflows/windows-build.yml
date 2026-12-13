@@ -6,11 +6,17 @@ on:
   pull_request:
   workflow_dispatch:
 
+# The build only needs to read the repo; keep the job token read-only.
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
