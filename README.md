@@ -15,6 +15,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Find in document (`Ctrl+F`, `Enter`/`F3` for next), every match highlighted | ✅ Done |
 | Sidebar with page thumbnails and the PDF's bookmarks (`F4`) | ✅ Done |
 | Tabs (`Ctrl+Tab`, `Ctrl+W`), recent files, reopen each PDF on the page you left | ✅ Done |
+| Light/dark theme (`Ctrl+Shift+D`), optional dark pages, full-screen reading (`F11`) | ✅ Done |
 | Export to Word (.docx) | Planned |
 | Export pages as images (PNG/JPG) | Planned |
 | Share button (Windows share sheet / email) | Planned |
@@ -50,7 +51,8 @@ src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+
 src/search.ts         Find bar: searches every page, highlights matches
 src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)
 src/recent.ts         Recent files menu and start screen, last-read page per PDF
-src/styles.css        Styles (follows Windows light/dark mode)
+src/view.ts           Theme (system/light/dark, dark pages) and full-screen reading view
+src/styles.css        Styles (light and dark themes)
 src-tauri/            Native Windows side (Rust): window, file dialog, file reading
   src/recent.rs       Recent-files list (only files you opened can be reopened)
   tauri.conf.json     App name, window size, installer settings

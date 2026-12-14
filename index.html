@@ -25,6 +25,18 @@
       <span id="zoom-label">100%</span>
       <button id="zoom-in-btn" title="Zoom in (Ctrl+=)" disabled>+</button>
       <button id="fit-btn" title="Fit to width" disabled>Fit width</button>
+      <span class="sep"></span>
+      <span class="dropdown-wrap">
+        <button id="theme-btn" title="Light or dark theme (Ctrl+Shift+D)" aria-haspopup="menu" aria-expanded="false">&#9680;</button>
+        <div id="theme-menu" class="dropdown theme-menu" role="menu" hidden>
+          <button role="menuitemradio" data-theme="system">Follow Windows</button>
+          <button role="menuitemradio" data-theme="light">Light</button>
+          <button role="menuitemradio" data-theme="dark">Dark</button>
+          <hr />
+          <label><input id="dark-pages" type="checkbox" /> Dark pages too (night reading)</label>
+        </div>
+      </span>
+      <button id="fullscreen-btn" title="Full-screen reading (F11)" aria-pressed="false" disabled>&#x26F6;</button>
       <span class="spacer"></span>
       <!-- Planned features: wired up in later milestones -->
       <button id="export-word-btn" disabled title="Coming soon">Export to Word</button>
@@ -58,5 +70,6 @@
       </main>
     </div>
     <footer id="status"></footer>
+    <button id="exit-reading" title="Leave full screen (Esc)">Exit full screen</button>
   </body>
 </html>

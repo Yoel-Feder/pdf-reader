@@ -281,6 +281,7 @@ export function initSearch(h: SearchHost) {
       step(e.shiftKey ? -1 : 1);
     } else if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       closeFind();
     }
   });
@@ -296,6 +297,7 @@ export function initSearch(h: SearchHost) {
       if (bar.hidden) openFind();
       else step(e.shiftKey ? -1 : 1);
     } else if (e.key === "Escape" && !bar.hidden) {
+      e.preventDefault(); // Esc closes only the find bar, not full screen as well
       closeFind();
     }
   });

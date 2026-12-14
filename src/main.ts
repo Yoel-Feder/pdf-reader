@@ -8,6 +8,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { renderTextLayer } from "./text-layer";
 import { initSearch, onTextLayerRendered, setSearchDocument } from "./search";
 import { initSidebar, setSidebarDocument } from "./sidebar";
+import { initView, isReadingView, setReadingView } from "./view";
 import {
   allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
   type ReadingPosition,
@@ -23,7 +24,7 @@ const pageInput = $<HTMLInputElement>("page-input");
 const pageCount = $<HTMLSpanElement>("page-count");
 const zoomLabel = $<HTMLSpanElement>("zoom-label");
 const statusEl = $<HTMLElement>("status");
-const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn"].map((id) =>
+const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fullscreen-btn"].map((id) =>
   $<HTMLButtonElement>(id),
 );
 
@@ -45,6 +46,8 @@ const tabs: Tab[] = [];
 let active: Tab | null = null;
 let doc: PDFDocumentProxy | null = null;
 let scale = 1;
+/** True while the zoom follows the window width (Fit width), false after a manual zoom. */
+let fitMode = true;
 let observer: IntersectionObserver | null = null;
 const rendered = new Map<number, number>(); // page number -> scale it was rendered at
 
@@ -128,7 +131,7 @@ function saveActive() {
   const pos = readingPosition();
   if (!pos) return;
   active.pos = pos;
-  active.scale = scale;
+  active.scale = fitMode ? null : scale;
   savePosition(active.path, pos);
 }
 
@@ -152,6 +155,7 @@ async function switchTo(tab: Tab) {
   navButtons.forEach((b) => (b.disabled = false));
   if (tab.scale === null) await fitWidth();
   else {
+    fitMode = false;
     scale = tab.scale;
     await layoutPages();
   }
@@ -177,6 +181,7 @@ async function closeTab(tab: Tab) {
 }
 
 async function showNoDocument() {
+  if (isReadingView()) void setReadingView(false);
   doc = null;
   observer?.disconnect();
   rendered.clear();
@@ -281,6 +286,7 @@ async function setScale(next: number) {
 }
 
 async function zoom(dir: 1 | -1) {
+  fitMode = false;
   const steps = dir > 0 ? ZOOM_STEPS : [...ZOOM_STEPS].reverse();
   const next = steps.find((s) => (dir > 0 ? s > scale + 0.001 : s < scale - 0.001));
   if (next) await setScale(next);
@@ -288,6 +294,7 @@ async function zoom(dir: 1 | -1) {
 
 async function fitWidth() {
   if (!doc) return;
+  fitMode = true;
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   await setScale((viewer.clientWidth - 48) / base.width);
 }
@@ -296,6 +303,21 @@ async function fitWidth() {
 initSearch({ viewer, goTo });
 initSidebar({ viewer, goTo, currentPage, getScale: () => scale });
 initRecent((path) => void openRecent(path));
+initView();
+
+// Keep "Fit width" fitted when the window or reading view changes size.
+let refitTimer = 0;
+const refit = () => {
+  clearTimeout(refitTimer);
+  refitTimer = window.setTimeout(async () => {
+    if (!doc || !fitMode) return;
+    const pos = readingPosition();
+    await fitWidth();
+    restorePosition(pos);
+  }, 150);
+};
+window.addEventListener("resize", refit);
+window.addEventListener("reading-view-changed", refit);
 $("open-btn").addEventListener("click", () => void pickAndOpen());
 $("prev-btn").addEventListener("click", () => goTo(currentPage() - 1));
 $("next-btn").addEventListener("click", () => goTo(currentPage() + 1));

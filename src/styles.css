@@ -3,7 +3,7 @@
   font-size: 14px;
   color: #1f1f1f;
   background: #e8e8ea;
-  color-scheme: light dark;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
@@ -62,6 +62,27 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 .recent-dir { font-size: 11px; color: #777; }
 #recent-start { margin-top: 18px; width: 360px; max-width: 90%; }
 #recent-start h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px 10px; color: #555; }
+
+/* Theme menu */
+.theme-menu { width: 230px; }
+.toolbar .dropdown button[role="menuitemradio"] {
+  border: none; background: transparent; text-align: left; padding: 6px 10px 6px 28px; position: relative;
+}
+.toolbar .dropdown button[role="menuitemradio"]:hover { background: #ececf0; }
+.toolbar .dropdown button[aria-checked="true"]::before { content: "✓"; position: absolute; left: 10px; }
+.dropdown hr { border: none; border-top: 1px solid #d0d0d4; margin: 4px 0; width: 100%; }
+.dropdown label { display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 13px; }
+.dropdown label:has(input:disabled) { opacity: 0.5; }
+
+/* Full-screen reading view (F11): only the pages */
+body.reading .toolbar, body.reading #tab-strip, body.reading #status, body.reading #sidebar { display: none; }
+#exit-reading {
+  position: fixed; top: 12px; right: 18px; z-index: 40; display: none;
+  font: inherit; padding: 6px 12px; border: none; border-radius: 6px; cursor: pointer;
+  background: rgba(30, 30, 32, 0.82); color: #fff; opacity: 0; transition: opacity 0.3s;
+}
+body.reading #exit-reading { display: block; }
+#exit-reading.visible { opacity: 1; }
 
 #workspace { flex: 1; display: flex; min-height: 0; position: relative; }
 #viewer { flex: 1; overflow: auto; position: relative; }
@@ -138,8 +159,9 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 body.drag-over #viewer { outline: 3px dashed #4a7dff; outline-offset: -6px; }
 #status { padding: 3px 10px; font-size: 12px; color: #555; background: #fafafa; border-top: 1px solid #d0d0d4; min-height: 22px; }
 
-@media (prefers-color-scheme: dark) {
-  :root { color: #e6e6e6; background: #2b2b2e; }
+/* Dark theme: Windows dark mode, or chosen in the theme menu (view.ts sets .dark) */
+:root.dark {
+  color: #e6e6e6; background: #2b2b2e; color-scheme: dark;
   .toolbar, #status { background: #1f1f22; border-color: #3a3a3e; }
   .toolbar button { background: #2f2f33; border-color: #4a4a4f; color: inherit; }
   .toolbar button:hover:not(:disabled) { background: #3a3a3f; }
@@ -162,4 +184,12 @@ body.drag-over #viewer { outline: 3px dashed #4a7dff; outline-offset: -6px; }
   #find-bar button { background: #2f2f33; border-color: #4a4a4f; color: inherit; }
   #find-input.not-found { background: #5a2a2a; }
   #find-count { color: #aaa; }
+  .thumb.current { border-color: #4a7dff; }
+  .toolbar .dropdown button[role="menuitemradio"]:hover { background: #3a3a3f; }
+}
+
+/* Dark pages: invert the page images, keeping hues, for reading at night */
+:root.dark-pages {
+  .page, .thumb-img { background: #1b1b1b; }
+  .page canvas, .thumb-img canvas { filter: invert(0.9) hue-rotate(180deg); }
 }
