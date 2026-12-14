@@ -14,6 +14,8 @@ import { initView, isReadingView, setReadingView } from "./view";
 import { ocrLines, pageHasNoText, recognizePage, renderOcrLayer, stopOcr } from "./ocr";
 import { onOcrText } from "./search";
 import { Edits, initAnnotate, renderAnnotLayer, setAnnotDocument } from "./annotate";
+import { formsChanged, renderFormLayer } from "./forms";
+import { initSign } from "./sign";
 import {
   allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
   type ReadingPosition,
@@ -94,6 +96,8 @@ async function openPath(path: string) {
       path, name, doc: newDoc, scale: null, pos: loadPosition(path), el: makeTabEl(name, path),
       bytes: data, edits: new Edits(), dirty: false,
     };
+    // Typing in a form field counts as an unsaved change.
+    (newDoc.annotationStorage as { onSetModified: (() => void) | null }).onSetModified = () => setDirty(tab, true);
     tabs.push(tab);
     tabStrip.append(tab.el);
     tabStrip.hidden = false;
@@ -289,12 +293,17 @@ async function renderPage(n: number) {
   if (!div) return;
   div.style.width = `${viewport.width}px`;
   div.style.height = `${viewport.height}px`;
+  const { AnnotationMode } = await loadPdfjs();
+  const annotationCanvasMap = new Map<string, HTMLCanvasElement>();
   try {
     await page.render({
       canvas,
       canvasContext: canvas.getContext("2d")!,
       viewport,
       transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+      // Form fields are drawn as real inputs by the form layer, not on the canvas.
+      annotationMode: AnnotationMode.ENABLE_FORMS,
+      annotationCanvasMap,
     }).promise;
   } catch {
     return; // the document was closed while this page was drawing
@@ -309,6 +318,11 @@ async function renderPage(n: number) {
     if (!ocr && !spans.some((s) => s.textContent?.trim())) noteScannedPage(n);
   } catch (err) {
     console.warn(`No selectable text on page ${n}:`, err);
+  }
+  try {
+    await renderFormLayer(d, page, viewport, div, annotationCanvasMap);
+  } catch (err) {
+    console.warn(`Could not show the form fields on page ${n}:`, err);
   }
 }
 
@@ -530,7 +544,9 @@ async function save(as: boolean) {
     if (!path) return;
     setStatus("Saving…");
     const { buildPdf } = await import("./save-pdf");
-    const bytes = await buildPdf(tab.bytes, tab.edits.annots);
+    // pdf.js writes the filled-in form values; pdf-lib then adds the rest.
+    const base = formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes;
+    const bytes = await buildPdf(base, tab.edits.annots);
     const written = await invoke<string>("write_pdf", bytes);
     setDirty(tab, false);
     if (as && !samePath(written, tab.path)) {
@@ -560,6 +576,7 @@ initSearch({ viewer, goTo });
 initSidebar({ viewer, goTo, currentPage, getScale: () => scale });
 initRecent((path) => void openRecent(path));
 initView();
+initSign();
 initAnnotate({
   pagesEl,
   setStatus,

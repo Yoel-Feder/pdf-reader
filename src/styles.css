@@ -255,10 +255,11 @@ body.drag-over #viewer { outline: 3px dashed var(--accent); outline-offset: -10p
 }
 
 /* Edit tools (second toolbar) and annotations */
-.edit-bar { padding: 6px 12px; background: var(--chrome); gap: 8px; }
+.edit-bar { padding: 6px 12px; background: var(--chrome); gap: 8px; flex-wrap: nowrap; }
+@media (max-width: 1100px) { .edit-bar .pill button:not(.icon) span { display: none; } .edit-bar .pill button:not(.icon) { width: 34px; padding: 0; } }
 .edit-bar[hidden] { display: none; }
 .edit-bar .pill button:not(.icon) { height: 30px; padding: 0 10px; }
-#edit-hint { color: var(--muted); font-size: 13px; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+#edit-hint { color: var(--muted); font-size: 13px; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 0; }
 .swatches { display: inline-flex; gap: 4px; }
 .swatches[hidden] { display: none; }
 button.swatch, .toolbar button.swatch {
@@ -295,3 +296,49 @@ body.editing .annot .hit { pointer-events: all; }
 }
 .annot-delete:hover { background: var(--hover); }
 .tab.dirty .tab-name::after { content: " (edited)"; color: var(--muted); font-weight: 400; }
+
+/* Typed text, signatures, and form fields */
+.text-edit {
+  position: absolute; z-index: 6; min-width: 40px; padding: 0 2px; margin: 0; line-height: 1.25;
+  border: 1px dashed var(--accent); border-radius: 2px; background: rgba(255, 255, 255, 0.85);
+  resize: none; overflow: hidden; white-space: pre; outline: none;
+}
+.annot.image .frame { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.annot.image .handle { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; cursor: nwse-resize; }
+body.editing .annot.image { cursor: move; }
+.annot-pop-note { color: var(--muted); font-size: 12px; }
+.annot-edit { border: none; border-radius: 8px; padding: 4px 10px; background: var(--control); cursor: pointer; font-weight: 600; }
+.annot-edit:hover { background: var(--hover); }
+.annotationLayer { z-index: 3; }
+.annotationLayer .textAnnotation img { opacity: 0; }
+#pages:is([data-tool="note"], [data-tool="ink"], [data-tool="text"], [data-tool="sign"]) .annotationLayer * { pointer-events: none !important; }
+#pages[data-tool="text"] .page, #pages[data-tool="sign"] .page { cursor: crosshair; }
+#pages[data-tool="text"] .textLayer, #pages[data-tool="sign"] .textLayer { pointer-events: none; }
+
+#sign-dialog {
+  width: min(560px, 92vw); padding: 18px; border: none; border-radius: 16px; box-shadow: var(--shadow);
+  background: var(--surface); color: var(--ink);
+}
+#sign-dialog::backdrop { background: rgba(20, 16, 24, 0.35); }
+#sign-dialog h2 { margin: 0 0 12px; font-size: 17px; }
+.sign-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.sign-tabs button {
+  border: none; border-radius: 8px; padding: 6px 14px; background: transparent; cursor: pointer; font-weight: 600; color: var(--muted);
+}
+.sign-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+#sign-color { margin-left: auto; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: var(--surface); color: inherit; }
+#sign-pad {
+  display: block; width: 100%; aspect-ratio: 1040 / 320; border: 1px dashed var(--line); border-radius: 10px;
+  background: #fff linear-gradient(transparent calc(75% - 1px), #d8d4ce calc(75% - 1px), #d8d4ce 75%, transparent 75%);
+  touch-action: none; cursor: crosshair;
+}
+#sign-pad[hidden], #sign-typed[hidden] { display: none; }
+#sign-typed {
+  display: block; width: 100%; height: 120px; font-size: 44px; padding: 0 16px; border: 1px dashed var(--line);
+  border-radius: 10px; background: #fff; color: #111;
+}
+.sign-actions { display: flex; gap: 8px; margin-top: 12px; }
+.sign-actions button { height: 34px; padding: 0 14px; border: none; border-radius: 9px; cursor: pointer; font-weight: 600; }
+.sign-actions button.soft { background: var(--control); }
+.sign-actions button[hidden] { display: none; }
+.sign-actions button:disabled { opacity: 0.4; cursor: default; }

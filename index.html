@@ -61,6 +61,8 @@
         <button data-tool="underline" title="Underline text (U)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v6a5 5 0 0 0 10 0V4M5 20h14"/></svg><span>Underline</span></button>
         <button data-tool="note" title="Sticky note: click on the page to add one (N)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M15 20v-5h5M8 9h8M8 13h5"/></svg><span>Note</span></button>
         <button data-tool="ink" title="Draw freehand (D)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3-4 5-9 8-9s-1 10 2 10 4-6 8-7"/></svg><span>Draw</span></button>
+        <button data-tool="text" title="Add text anywhere on the page (T)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg><span>Text</span></button>
+        <button data-tool="sign" title="Add your signature (S)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c2-3 3-8 5-8s0 9 2 9 2-5 4-5 1 4 3 4 2-2 4-3"/><path d="M3 21h18"/></svg><span>Sign</span></button>
       </span>
       <span id="swatches" class="swatches" role="group" aria-label="Colour"></span>
       <span class="pill">
@@ -104,6 +106,26 @@
         <div id="pages"></div>
       </main>
     </div>
+    <dialog id="sign-dialog" aria-labelledby="sign-title">
+      <h2 id="sign-title">Add your signature</h2>
+      <div class="sign-tabs" role="tablist">
+        <button id="sign-tab-draw" role="tab" aria-selected="true">Draw</button>
+        <button id="sign-tab-type" role="tab" aria-selected="false">Type</button>
+        <select id="sign-color" aria-label="Ink colour">
+          <option value="#111111">Black ink</option>
+          <option value="#1a3fa6">Blue ink</option>
+        </select>
+      </div>
+      <canvas id="sign-pad" width="1040" height="320" aria-label="Draw your signature here"></canvas>
+      <input id="sign-typed" type="text" placeholder="Type your name" aria-label="Your name" spellcheck="false" hidden />
+      <div class="sign-actions">
+        <button id="sign-clear" class="soft">Clear</button>
+        <button id="sign-last" class="soft" hidden>Use my last signature</button>
+        <span class="spacer"></span>
+        <button id="sign-cancel" class="soft">Cancel</button>
+        <button id="sign-use" class="primary" disabled>Place signature</button>
+      </div>
+    </dialog>
     <footer id="status"></footer>
     <button id="exit-reading" title="Leave full screen (Esc)">Exit full screen</button>
   </body>
