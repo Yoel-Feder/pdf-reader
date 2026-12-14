@@ -12,7 +12,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Continuous scroll, page jump, prev/next, `PgUp`/`PgDn` | ✅ Done |
 | Zoom in/out (`Ctrl +` / `Ctrl -`), fit to width | ✅ Done |
 | Select and copy text (`Ctrl+C`) | ✅ Done |
-| Text search inside the PDF | Planned |
+| Find in document (`Ctrl+F`, `Enter`/`F3` for next), every match highlighted | ✅ Done |
 | Export to Word (.docx): text as editable paragraphs, pages without text kept as pictures | ✅ Done |
 | Export as image: current page or all pages to a folder (PNG, 150 DPI) | ✅ Done |
 | Share button (Windows share sheet: Mail, Outlook, Nearby Share, apps) | ✅ Done |
@@ -57,6 +57,7 @@ index.html            UI shell (toolbar + viewer)
 src/main.ts           Opening files, rendering pages with pdf.js, zoom and navigation
 src/export.ts         PDF to Word (.docx) and PNG export
 src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+C)
+src/search.ts         Find bar: searches every page, highlights matches
 src/styles.css        Styles (follows Windows light/dark mode)
 src-tauri/            Native Windows side (Rust): window, file dialogs, file reading
   src/lib.rs          Export save dialogs and file writing (the UI has no write access)

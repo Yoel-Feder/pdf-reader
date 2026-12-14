@@ -4,14 +4,15 @@ import "./text-layer.css";
 
 /**
  * Lay pdf.js's invisible, selectable text over a rendered page so text can be
- * selected with the mouse and copied with Ctrl+C. Returns the text layer's
- * element once all text is in place.
+ * selected with the mouse and copied with Ctrl+C. Resolves once all text is
+ * in place, with one element per text item of the page (in pdf.js's
+ * getTextContent order, used by search to highlight matches).
  */
 export async function renderTextLayer(
   page: PDFPageProxy,
   viewport: PageViewport,
   pageDiv: HTMLElement,
-): Promise<HTMLDivElement> {
+): Promise<HTMLElement[]> {
   // The text layer sizes itself from these custom properties (see text-layer.css).
   pageDiv.style.setProperty("--total-scale-factor", String(viewport.scale));
   pageDiv.style.setProperty("--scale-round-x", "1px");
@@ -33,7 +34,7 @@ export async function renderTextLayer(
   container.append(end);
   container.addEventListener("mousedown", () => container.classList.add("selecting"));
   pageDiv.append(container);
-  return container;
+  return layer.textDivs;
 }
 
 // Mouse-up anywhere ends a selection drag started in a text layer.

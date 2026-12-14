@@ -31,6 +31,13 @@
       </span>
       <button id="share-btn" disabled title="Share this PDF (email, Nearby Share, apps)">Share</button>
     </header>
+    <div id="find-bar" role="search" hidden>
+      <input id="find-input" type="search" placeholder="Find in document" aria-label="Find in document" spellcheck="false" />
+      <span id="find-count" aria-live="polite"></span>
+      <button id="find-prev" title="Previous match (Shift+Enter)">&#9650;</button>
+      <button id="find-next" title="Next match (Enter)">&#9660;</button>
+      <button id="find-close" title="Close (Esc)">&times;</button>
+    </div>
     <main id="viewer">
       <div id="empty-state">
         <p>Open a PDF to start reading.</p>

@@ -8,6 +8,7 @@ import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { renderTextLayer } from "./text-layer";
+import { initSearch, onTextLayerRendered, setSearchDocument } from "./search";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -54,6 +55,7 @@ async function openPath(path: string) {
     const data = await readFile(path);
     await doc?.loadingTask.destroy();
     doc = await pdfjs.getDocument({ data }).promise;
+    setSearchDocument(doc);
     const name = path.split(/[\\/]/).pop() ?? path;
     docPath = path;
     docName = name.replace(/\.pdf$/i, "");
@@ -125,7 +127,7 @@ async function renderPage(n: number) {
   if (!div.isConnected) return; // zoomed or switched documents while rendering
   div.replaceChildren(canvas);
   try {
-    await renderTextLayer(page, viewport, div);
+    onTextLayerRendered(n, await renderTextLayer(page, viewport, div));
   } catch (err) {
     console.warn(`No selectable text on page ${n}:`, err);
   }
@@ -253,6 +255,7 @@ function toggleImageMenu(open = imageMenu.hidden) {
 }
 
 // --- wiring -------------------------------------------------------------
+initSearch({ viewer, goTo });
 $("open-btn").addEventListener("click", () => void pickAndOpen());
 $("prev-btn").addEventListener("click", () => goTo(currentPage() - 1));
 $("next-btn").addEventListener("click", () => goTo(currentPage() + 1));
