@@ -16,10 +16,10 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Sidebar with page thumbnails and the PDF's bookmarks (`F4`) | ✅ Done |
 | Tabs (`Ctrl+Tab`, `Ctrl+W`), recent files, reopen each PDF on the page you left | ✅ Done |
 | Light/dark theme (`Ctrl+Shift+D`), optional dark pages, full-screen reading (`F11`) | ✅ Done |
-| Export to Word (.docx) | Planned |
-| Export pages as images (PNG/JPG) | Planned |
-| Share button (Windows share sheet / email) | Planned |
-| Set as default PDF app (open files from Explorer) | Planned |
+| Export to Word (.docx): text as editable paragraphs, pages without text kept as pictures | ✅ Done |
+| Export as image: current page or all pages to a folder (PNG, 150 DPI) | ✅ Done |
+| Share button (Windows share sheet: Mail, Outlook, Nearby Share, apps) | ✅ Done |
+| Set as default PDF app (open files from Explorer) | ✅ Done |
 
 **Out of scope:** editing PDFs (text, annotations, forms, signatures). This app only reads.
 
@@ -42,21 +42,36 @@ npm run tauri build    # makes an installer in src-tauri\target\release\bundle\
 
 **No setup at all:** every push to `main` builds a Windows installer on GitHub Actions. Open the **Actions** tab, pick the latest **Windows build** run, and download `pdf-reader-windows-installer`.
 
+## Make it your default PDF app
+
+Install with the **setup .exe** (NSIS installer). It registers PDF Reader for `.pdf` files, but Windows always asks you to confirm a new default once:
+
+1. Right-click any PDF, choose **Open with** > **Choose another app**.
+2. Pick **PDF Reader**, then click **Always**.
+
+Or go to **Settings** > **Apps** > **Default apps**, search for `.pdf`, and pick **PDF Reader**.
+
+Double-clicking a PDF while PDF Reader is already open reuses the open window instead of starting a second copy.
+
 ## Project layout
 
 ```
 index.html            UI shell (toolbar + viewer)
 src/main.ts           Opening files, tabs, rendering pages with pdf.js, zoom and navigation
 src/pdf.ts            Loads pdf.js on demand and shares one warmed-up pdf.js worker
+src/export.ts         PDF to Word (.docx) and PNG export
 src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+C)
 src/search.ts         Find bar: searches every page, highlights matches
 src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)
 src/recent.ts         Recent files menu and start screen, last-read page per PDF
 src/view.ts           Theme (system/light/dark, dark pages) and full-screen reading view
 src/styles.css        Styles (light and dark themes)
-src-tauri/            Native Windows side (Rust): window, file dialog, file reading
+src-tauri/            Native Windows side (Rust): window, file dialogs, file reading
+  src/lib.rs          Launch file, export save dialogs and file writing (the UI has no write access)
   src/recent.rs       Recent-files list (only files you opened can be reopened)
-  tauri.conf.json     App name, window size, installer settings
+  src/share.rs        Windows share sheet
+  tauri.conf.json     App name, window size, installer settings, .pdf file association
+  windows/            Installer hooks that list the app under Windows "Default apps"
   capabilities/       What the UI is allowed to do (open dialog, read .pdf files only)
 .github/workflows/    Windows installer build
 ```
