@@ -1,6 +1,6 @@
 # Folio
 
-Folio is a fast, lightweight, **read-only** PDF reader for Windows. No accounts, no upsells, no "edit with Pro" banners: just open a PDF and read it.
+Folio is a fast, lightweight PDF reader for Windows, with the everyday editing tools built in. No accounts, no upsells, no "edit with Pro" banners: just open a PDF and read it.
 
 Built with [Tauri 2](https://tauri.app) (small native Windows app using the built-in WebView2) and [pdf.js](https://mozilla.github.io/pdf.js/) (Mozilla's PDF renderer, the one inside Firefox).
 
@@ -21,8 +21,13 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Export as image: current page or all pages to a folder (PNG, 150 DPI) | ✅ Done |
 | Share button (Windows share sheet: Mail, Outlook, Nearby Share, apps) | ✅ Done |
 | Set as default PDF app (open files from Explorer) | ✅ Done |
+| Edit tools (`E`): highlight, underline, sticky notes, freehand drawing, with undo/redo | ✅ Done |
+| Save (`Ctrl+S`) and Save as (`Ctrl+Shift+S`): edits are written as standard PDF annotations | ✅ Done |
+| Fill in forms, add a signature | Planned |
+| Print | Planned |
+| Page tools: rotate, delete, reorder, merge PDFs | Planned |
 
-**Out of scope:** editing PDFs (text, annotations, forms, signatures). This app only reads.
+**Not yet:** changing the existing text of a PDF.
 
 ## Run it on Windows
 
@@ -69,12 +74,15 @@ src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)
 src/recent.ts         Recent files menu and start screen, last-read page per PDF
 src/view.ts           Theme (system/light/dark, dark pages) and full-screen reading view
 src/ocr.ts            OCR of scanned pages with Tesseract (bundled, works offline)
+src/annotate.ts       Edit tools: highlight, underline, notes, drawing (kept in memory until saved)
+src/save-pdf.ts       Writes the edits into the PDF with pdf-lib (loaded only when saving)
 scripts/              copy-ocr-assets.mjs: copies the OCR engine and English data into public/ocr/
 src/styles.css        Styles (light and dark themes)
 src-tauri/            Native Windows side (Rust): window, file dialogs, file reading
   src/lib.rs          Launch file, export save dialogs and file writing (the UI has no write access)
   src/recent.rs       Recent-files list (only files you opened can be reopened)
   src/share.rs        Windows share sheet
+  src/save.rs         Save / Save as: Rust shows the dialog and writes the PDF
   tauri.conf.json     App name, window size, installer settings, .pdf file association
   windows/            Installer hooks that list the app under Windows "Default apps"
   capabilities/       What the UI is allowed to do (open dialog, read .pdf files only)

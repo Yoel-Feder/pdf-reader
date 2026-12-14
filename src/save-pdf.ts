@@ -1,0 +1,135 @@
+import { PDFDocument, PDFHexString, PDFName, PDFString, type PDFRef } from "@cantoo/pdf-lib";
+import type { Annot, Pt, Rgb } from "./annotate";
+
+/** A PDF dictionary written as a plain object (what pdf-lib's context.obj takes). */
+type Dict = NonNullable<Parameters<PDFDocument["context"]["flateStream"]>[1]>;
+
+/**
+ * Writes the edits made in the app into a copy of the PDF. Loaded only when a
+ * document is first saved, so pdf-lib stays out of the startup bundle.
+ *
+ * Annotations become standard PDF annotations (Highlight, Underline, Text,
+ * Ink) with their own appearance, so they show the same in Adobe Reader, Edge
+ * or a browser, and stay editable there.
+ */
+
+export async function loadForEditing(bytes: Uint8Array): Promise<PDFDocument> {
+  try {
+    return await PDFDocument.load(bytes, { updateMetadata: false });
+  } catch (err) {
+    // PDFs that only restrict editing or printing are encrypted with an empty
+    // password; they open in every reader, so open them here too.
+    if (!/encrypt/i.test(String(err))) throw err;
+    return PDFDocument.load(bytes, { password: "", updateMetadata: false });
+  }
+}
+
+/** Add the annotations to the PDF in `bytes` and return the new file. */
+export async function buildPdf(bytes: Uint8Array, annots: Annot[]): Promise<Uint8Array> {
+  const pdf = await loadForEditing(bytes);
+  addAnnotations(pdf, annots);
+  return pdf.save({ useObjectStreams: true });
+}
+
+export function addAnnotations(pdf: PDFDocument, annots: Annot[]) {
+  const pages = pdf.getPages();
+  for (const a of annots) {
+    const page = pages[a.page - 1];
+    if (!page) continue;
+    const ref = writeAnnot(pdf, a);
+    if (ref) page.node.addAnnot(ref);
+  }
+}
+
+const n = (v: number) => {
+  const s = v.toFixed(3).replace(/\.?0+$/, "");
+  return s === "-0" ? "0" : s;
+};
+const rg = (c: Rgb) => c.map(n).join(" ");
+
+function bounds(points: Pt[], pad = 0): [number, number, number, number] {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
+}
+
+function writeAnnot(pdf: PDFDocument, a: Annot): PDFRef | null {
+  const ctx = pdf.context;
+  const common = {
+    Type: "Annot",
+    C: a.color,
+    F: 4, // print
+    M: PDFString.fromDate(new Date()),
+    NM: PDFString.of(`folio-${Date.now().toString(36)}-${a.id}`),
+    ...(a.text ? { Contents: PDFHexString.fromText(a.text) } : {}),
+  };
+  /** An appearance stream: the drawing other readers show for the annotation. */
+  const appearance = (rect: number[], ops: string, resources?: Dict) =>
+    ctx.register(ctx.flateStream(ops, { Type: "XObject", Subtype: "Form", BBox: rect, ...(resources ? { Resources: resources } : {}) }));
+
+  if ((a.kind === "highlight" || a.kind === "underline") && a.quads?.length) {
+    const quads = a.quads;
+    const rect = bounds(quads.flat(), 1);
+    let ops: string;
+    let resources: Dict | undefined;
+    if (a.kind === "highlight") {
+      // Multiply keeps the text under the colour readable, like a marker pen.
+      resources = { ExtGState: { GS0: { Type: "ExtGState", BM: "Multiply", ca: 1, CA: 1 } } };
+      ops = `/GS0 gs ${rg(a.color)} rg\n` + quads.map(([ul, ur, ll, lr]) =>
+        `${n(ul[0])} ${n(ul[1])} m ${n(ur[0])} ${n(ur[1])} l ${n(lr[0])} ${n(lr[1])} l ${n(ll[0])} ${n(ll[1])} l h f`).join("\n");
+    } else {
+      ops = `${rg(a.color)} RG 0 J\n` + quads.map(([ul, ur, ll, lr]) => {
+        const h = Math.hypot(ul[0] - ll[0], ul[1] - ll[1]);
+        const t = 0.06; // same place as in the app (annotate.ts)
+        const p1: Pt = [ll[0] + (ul[0] - ll[0]) * t, ll[1] + (ul[1] - ll[1]) * t];
+        const p2: Pt = [lr[0] + (ur[0] - lr[0]) * t, lr[1] + (ur[1] - lr[1]) * t];
+        return `${n(Math.max(0.75, h * 0.08))} w ${n(p1[0])} ${n(p1[1])} m ${n(p2[0])} ${n(p2[1])} l S`;
+      }).join("\n");
+    }
+    return ctx.register(ctx.obj({
+      ...common,
+      Subtype: a.kind === "highlight" ? "Highlight" : "Underline",
+      Rect: rect,
+      QuadPoints: quads.flatMap((q) => q.flat()),
+      AP: { N: appearance(rect, ops, resources) },
+    }));
+  }
+
+  if (a.kind === "ink" && a.strokes?.length) {
+    const w = a.width ?? 2;
+    const rect = bounds(a.strokes.flat(), w);
+    const ops = `${rg(a.color)} RG ${n(w)} w 1 J 1 j\n` + a.strokes.map((s) =>
+      s.map((p, i) => `${n(p[0])} ${n(p[1])} ${i ? "l" : "m"}`).join(" ") + " S").join("\n");
+    return ctx.register(ctx.obj({
+      ...common,
+      Subtype: "Ink",
+      Rect: rect,
+      InkList: a.strokes.map((s) => s.flat()),
+      BS: { W: w, S: "S" },
+      AP: { N: appearance(rect, ops) },
+    }));
+  }
+
+  if (a.kind === "note" && a.at) {
+    const [x, top] = a.at;
+    const rect = [x, top - 20, x + 20, top];
+    // A speech bubble, drawn in a 20 x 20 box (same shape as in the app).
+    const ops = [
+      "q 1 0 0 -1 0 20 cm", // draw top-down, like the SVG in the app
+      `${rg(a.color)} rg 0.35 0.35 0.35 RG 1 w`,
+      "2 1 m 18 1 l 18.6 1 19 1.4 19 2 c 19 14 l 19 14.6 18.6 15 18 15 c 8 15 l 4 19 l 4 15 l 2 15 l 1.4 15 1 14.6 1 14 c 1 2 l 1 1.4 1.4 1 2 1 c h B",
+      "1.2 w 1 J 5 5.5 m 15 5.5 l 5 8.5 m 15 8.5 l 5 11.5 m 11 11.5 l S Q",
+    ].join("\n");
+    const ap = ctx.register(ctx.flateStream(ops, { Type: "XObject", Subtype: "Form", BBox: [0, 0, 20, 20], Matrix: [1, 0, 0, 1, 0, 0] }));
+    return ctx.register(ctx.obj({
+      ...common,
+      Subtype: "Text",
+      Rect: rect,
+      Name: PDFName.of("Comment"),
+      Open: false,
+      Contents: PDFHexString.fromText(a.text ?? ""),
+      AP: { N: ap },
+    }));
+  }
+  return null;
+}
