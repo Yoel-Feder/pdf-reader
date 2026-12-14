@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
+import { ocrLines } from "./ocr";
 
 /**
  * Find in document (Ctrl+F). Every match is highlighted on the pages that are
@@ -60,7 +61,7 @@ function normalizeQuery(q: string): string {
   return [...q.trim()].map(normalizeChar).join("").replace(/\s+/g, " ");
 }
 
-function buildPageText(items: TextItem[]): PageText {
+function buildPageText(items: Pick<TextItem, "str" | "hasEOL">[]): PageText {
   let text = "";
   const map: PageText["map"] = [];
   const push = (s: string, from: [number, number] | null) => {
@@ -89,6 +90,9 @@ function buildPageText(items: TextItem[]): PageText {
 function getPageText(n: number): Promise<PageText> {
   if (!doc) return Promise.resolve({ text: "", map: [] });
   const d = doc;
+  // Scanned pages that went through OCR: one item per recognized word.
+  const ocr = ocrLines(d, n);
+  if (ocr && !pageTexts[n]) pageTexts[n] = Promise.resolve(buildPageText(ocr.map((w) => ({ str: w.text, hasEOL: w.eol }))));
   pageTexts[n] ??= d
     .getPage(n)
     .then((page) => page.getTextContent({ disableNormalization: true }))
@@ -105,6 +109,12 @@ export function setSearchDocument(next: PDFDocumentProxy | null) {
   textDivs.clear();
   clearResults();
   if (!bar.hidden && input.value) scheduleSearch(0);
+}
+
+/** Call when OCR has produced text for a page, so search includes it. */
+export function onOcrText(page: number) {
+  delete pageTexts[page];
+  if (!bar.hidden && query) scheduleSearch(300);
 }
 
 /** Call when a page's text layer is in place, so its matches can be highlighted. */

@@ -16,6 +16,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Sidebar with page thumbnails and the PDF's bookmarks (`F4`) | ✅ Done |
 | Tabs (`Ctrl+Tab`, `Ctrl+W`), recent files, reopen each PDF on the page you left | ✅ Done |
 | Light/dark theme (`Ctrl+Shift+D`), optional dark pages, full-screen reading (`F11`) | ✅ Done |
+| OCR for scanned pages (English, offline): select, copy and search scanned text | ✅ Done |
 | Export to Word (.docx) | Planned |
 | Export pages as images (PNG/JPG) | Planned |
 | Share button (Windows share sheet / email) | Planned |
@@ -53,6 +54,8 @@ src/search.ts         Find bar: searches every page, highlights matches
 src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)
 src/recent.ts         Recent files menu and start screen, last-read page per PDF
 src/view.ts           Theme (system/light/dark, dark pages) and full-screen reading view
+src/ocr.ts            OCR of scanned pages with Tesseract (bundled, works offline)
+scripts/              copy-ocr-assets.mjs: copies the OCR engine and English data into public/ocr/
 src/styles.css        Styles (light and dark themes)
 src-tauri/            Native Windows side (Rust): window, file dialog, file reading
   src/recent.rs       Recent-files list (only files you opened can be reopened)
