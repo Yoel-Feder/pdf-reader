@@ -25,6 +25,9 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      # Unit tests for the Rust side. The app embeds the built frontend, so build it first.
+      - run: npm run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npm run tauri build
       - uses: actions/upload-artifact@v7
         with:
