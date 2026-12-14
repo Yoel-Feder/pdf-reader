@@ -13,7 +13,8 @@ import { initSidebar, setSidebarDocument } from "./sidebar";
 import { initView, isReadingView, setReadingView } from "./view";
 import { ocrLines, pageHasNoText, recognizePage, renderOcrLayer, stopOcr } from "./ocr";
 import { onOcrText } from "./search";
-import { Edits, initAnnotate, renderAnnotLayer, setAnnotDocument } from "./annotate";
+import { Edits, editsChanged, initAnnotate, isEditing, renderAnnotLayer, setAnnotDocument } from "./annotate";
+import type { PageOp } from "./save-pdf";
 import { formsChanged, renderFormLayer } from "./forms";
 import { initSign } from "./sign";
 import {
@@ -96,8 +97,7 @@ async function openPath(path: string) {
       path, name, doc: newDoc, scale: null, pos: loadPosition(path), el: makeTabEl(name, path),
       bytes: data, edits: new Edits(), dirty: false,
     };
-    // Typing in a form field counts as an unsaved change.
-    (newDoc.annotationStorage as { onSetModified: (() => void) | null }).onSetModified = () => setDirty(tab, true);
+    watchForms(tab);
     tabs.push(tab);
     tabStrip.append(tab.el);
     tabStrip.hidden = false;
@@ -571,6 +571,114 @@ async function save(as: boolean) {
   }
 }
 
+// --- page tools: rotate, delete, move, insert another PDF ---------------------
+
+/** Typing in a form field counts as an unsaved change. */
+function watchForms(tab: Tab) {
+  (tab.doc.annotationStorage as { onSetModified: (() => void) | null }).onSetModified = () => setDirty(tab, true);
+}
+
+/** Show new bytes for a tab (after a page change, or undoing one), staying near `page`. */
+async function reloadTab(tab: Tab, bytes: Uint8Array, page = currentPage()) {
+  const old = tab.doc;
+  tab.doc = await openDocument(bytes.slice());
+  tab.bytes = bytes;
+  watchForms(tab);
+  if (tab === active) {
+    doc = tab.doc;
+    pageInput.max = String(doc.numPages);
+    pageCount.textContent = `/ ${doc.numPages}`;
+    setSearchDocument(doc);
+    void setSidebarDocument(doc);
+    setAnnotDocument(tab.edits);
+    if (fitMode) await fitWidth(); // the first page may have turned
+    else await layoutPages();
+    goTo(Math.min(page, doc.numPages));
+  }
+  void old.loadingTask.destroy();
+}
+
+/** Run a page change on the active document. It can be undone like any other edit. */
+async function changePages(op: PageOp, done: string, goToPage?: (added?: number) => number) {
+  const tab = active;
+  if (!tab || busy || saving) return;
+  busy = true;
+  try {
+    setStatus("Changing pages…");
+    const pdfTools = await import("./save-pdf");
+    // Form values are kept by writing them into the file first.
+    const before = formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes;
+    const result = await pdfTools.changePages(before, op);
+    tab.edits.checkpoint(before);
+    tab.edits.remapPages(result.map);
+    await reloadTab(tab, result.bytes, goToPage?.(result.added));
+    setDirty(tab, true);
+    editsChanged();
+    setStatus(`${done} Ctrl+Z undoes it; Save keeps it.`);
+  } catch (err) {
+    console.error(err);
+    setStatus(`Could not change the pages: ${err}`);
+  } finally {
+    busy = false;
+  }
+}
+
+const rotatePage = (by: 90 | -90, all = false) => {
+  if (!doc) return;
+  const n = currentPage();
+  const pages = all ? Array.from({ length: doc.numPages }, (_, i) => i + 1) : [n];
+  return changePages({ kind: "rotate", pages, by }, all ? "Rotated all pages." : `Rotated page ${n}.`);
+};
+
+async function deletePage() {
+  if (!doc) return;
+  if (doc.numPages === 1) return setStatus("This is the only page, so it can't be deleted.");
+  const n = currentPage();
+  await changePages({ kind: "delete", page: n }, `Deleted page ${n}.`, () => n);
+}
+
+function movePage(from: number, to: number) {
+  if (!doc || from === to) return;
+  return changePages({ kind: "move", from, to }, `Moved page ${from} to position ${to}.`, () => to);
+}
+
+/** Pick another PDF and put all its pages after page `after` (0 = at the start). */
+async function insertPdf(atEnd: boolean) {
+  if (!doc) return;
+  const path = await open({ multiple: false, filters: [{ name: "PDF", extensions: ["pdf"] }], title: "Choose a PDF to add" });
+  if (typeof path !== "string") return;
+  const after = atEnd ? doc.numPages : currentPage();
+  const name = path.split(/[\\/]/).pop() ?? path;
+  try {
+    const bytes = await readFile(path);
+    await changePages({ kind: "insert", after, bytes }, `Added the pages of ${name}.`, () => after + 1);
+  } catch (err) {
+    setStatus(`Could not add ${name}: ${err}`);
+  }
+}
+
+const pagesMenu = $<HTMLDivElement>("pages-menu");
+const pagesMenuBtn = $<HTMLButtonElement>("pages-btn");
+function togglePagesMenu(open = pagesMenu.hidden) {
+  pagesMenu.hidden = !open;
+  pagesMenuBtn.setAttribute("aria-expanded", String(open));
+}
+pagesMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePagesMenu(); });
+document.addEventListener("click", () => togglePagesMenu(false));
+const pageActions: Record<string, () => unknown> = {
+  "page-rotate-left": () => rotatePage(-90),
+  "page-rotate-right": () => rotatePage(90),
+  "page-rotate-all": () => rotatePage(90, true),
+  "page-move-up": () => doc && movePage(currentPage(), currentPage() - 1),
+  "page-move-down": () => doc && movePage(currentPage(), currentPage() + 1),
+  "page-delete": () => deletePage(),
+  "page-insert": () => insertPdf(false),
+  "page-append": () => insertPdf(true),
+};
+for (const [id, run] of Object.entries(pageActions)) {
+  $(id).addEventListener("click", () => { togglePagesMenu(false); void run(); });
+}
+
 // --- printing ------------------------------------------------------------
 
 /** Print the active document as it looks now, edits and filled-in forms included. */
@@ -599,7 +707,7 @@ function print() {
 
 // --- wiring -------------------------------------------------------------
 initSearch({ viewer, goTo });
-initSidebar({ viewer, goTo, currentPage, getScale: () => scale });
+initSidebar({ viewer, goTo, currentPage, getScale: () => scale, movePage: (a, b) => void movePage(a, b), canMovePages: isEditing });
 initRecent((path) => void openRecent(path));
 initView();
 initSign();
@@ -607,6 +715,8 @@ initAnnotate({
   pagesEl,
   setStatus,
   changed: () => { if (active) setDirty(active, true); },
+  docBytes: () => active!.bytes,
+  restoreDocument: (bytes) => reloadTab(active!, bytes),
 });
 warmUpPdfjs();
 
@@ -652,7 +762,7 @@ viewer.addEventListener("scroll", () => {
 window.addEventListener("pagehide", saveActive);
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") toggleExportMenu(false);
+  if (e.key === "Escape") { toggleExportMenu(false); togglePagesMenu(false); }
   if (e.ctrlKey && e.key.toLowerCase() === "w") { e.preventDefault(); if (active) void closeTab(active); return; }
   if (e.ctrlKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
     e.preventDefault();

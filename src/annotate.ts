@@ -40,18 +40,38 @@ export interface Annot {
   signature?: boolean;
 }
 
+/** A state to go back to: the annotations, and the file itself if pages were changed. */
+interface Snapshot {
+  annots: string;
+  bytes?: Uint8Array;
+}
+
 /** The unsaved annotations of one document, with undo and redo. */
 export class Edits {
   annots: Annot[] = [];
   private nextId = 1;
-  private past: string[] = [];
-  private future: string[] = [];
+  private past: Snapshot[] = [];
+  private future: Snapshot[] = [];
 
-  /** Call before every change, so it can be undone. */
-  checkpoint() {
-    this.past.push(JSON.stringify(this.annots));
-    if (this.past.length > 200) this.past.shift();
+  /**
+   * Call before every change, so it can be undone. Page changes (rotate,
+   * delete, ...) also pass the file as it was before, to undo them.
+   */
+  checkpoint(bytes?: Uint8Array) {
+    this.past.push({ annots: JSON.stringify(this.annots), bytes });
+    // Keep fewer steps that hold a whole copy of the file.
+    while (this.past.length > 200 || this.past.filter((s) => s.bytes).length > 20) {
+      const i = this.past.findIndex((s) => s.bytes);
+      this.past.splice(this.past.length > 200 || i < 0 ? 0 : i, 1);
+    }
     this.future = [];
+  }
+  /** After pages were moved or deleted: renumber (or drop) the annotations on them. */
+  remapPages(map: (page: number) => number | null) {
+    this.annots = this.annots.flatMap((a) => {
+      const page = map(a.page);
+      return page === null ? [] : [{ ...a, page }];
+    });
   }
   add(a: Omit<Annot, "id">): Annot {
     this.checkpoint();
@@ -63,19 +83,20 @@ export class Edits {
     this.checkpoint();
     this.annots = this.annots.filter((a) => a.id !== id);
   }
-  undo(): boolean {
+  /** Go back one step. Returns the step, whose bytes (if any) the document must be reloaded from. */
+  undo(currentBytes: Uint8Array): Snapshot | null {
     const prev = this.past.pop();
-    if (prev === undefined) return false;
-    this.future.push(JSON.stringify(this.annots));
-    this.annots = JSON.parse(prev);
-    return true;
+    if (!prev) return null;
+    this.future.push({ annots: JSON.stringify(this.annots), bytes: prev.bytes && currentBytes });
+    this.annots = JSON.parse(prev.annots);
+    return prev;
   }
-  redo(): boolean {
+  redo(currentBytes: Uint8Array): Snapshot | null {
     const next = this.future.pop();
-    if (next === undefined) return false;
-    this.past.push(JSON.stringify(this.annots));
-    this.annots = JSON.parse(next);
-    return true;
+    if (!next) return null;
+    this.past.push({ annots: JSON.stringify(this.annots), bytes: next.bytes && currentBytes });
+    this.annots = JSON.parse(next.annots);
+    return next;
   }
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
@@ -86,6 +107,9 @@ interface Host {
   setStatus(text: string): void;
   /** Called after every change to the annotations. */
   changed(): void;
+  /** The open file's current bytes, and a way to go back to earlier ones (undoing page changes). */
+  docBytes(): Uint8Array;
+  restoreDocument(bytes: Uint8Array): Promise<void>;
 }
 
 export const PALETTE: { name: string; rgb: Rgb }[] = [
@@ -231,20 +255,34 @@ function changed(pages: Iterable<number>) {
   host.changed();
 }
 
-function undo() {
-  if (!edits) return;
-  const before = pagesOf(edits.annots);
-  if (!edits.undo()) return;
+let restoring = false;
+
+async function step(dir: "undo" | "redo") {
+  if (!edits || restoring) return;
+  const e = edits;
+  const before = pagesOf(e.annots);
+  const snap = dir === "undo" ? e.undo(host.docBytes()) : e.redo(host.docBytes());
+  if (!snap) return;
   closePopover();
-  changed([...before, ...pagesOf(edits.annots)]);
+  if (snap.bytes) {
+    // A page change: reload the file as it was (this redraws every page).
+    restoring = true;
+    try {
+      await host.restoreDocument(snap.bytes);
+    } finally {
+      restoring = false;
+    }
+    updateBar();
+    host.changed();
+  } else changed([...before, ...pagesOf(e.annots)]);
 }
 
-function redo() {
-  if (!edits) return;
-  const before = pagesOf(edits.annots);
-  if (!edits.redo()) return;
-  closePopover();
-  changed([...before, ...pagesOf(edits.annots)]);
+const undo = () => void step("undo");
+const redo = () => void step("redo");
+
+/** Refresh the Undo/Redo buttons after a change made outside this module. */
+export function editsChanged() {
+  updateBar();
 }
 
 const pagesOf = (list: Annot[]) => list.map((a) => a.page);
@@ -378,7 +416,8 @@ function markSelection() {
       if (!div) continue;
       const n = Number(div.dataset.page);
       const d = div.getBoundingClientRect();
-      if (r.height > d.height / 3) continue; // a whole text block, not a line
+      // A whole text block rather than a piece of a line.
+      if (Math.min(r.width, r.height) > Math.min(d.width, d.height) / 4) continue;
       const list = byPage.get(n) ?? [];
       list.push({ left: r.left - d.left, top: r.top - d.top, right: r.right - d.left, bottom: r.bottom - d.top });
       byPage.set(n, list);
@@ -389,9 +428,20 @@ function markSelection() {
   for (const [n, boxes] of byPage) {
     const vp = viewports.get(n);
     if (!vp) continue;
-    const quads = mergeLines(boxes).map((b) => [
-      [b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom],
-    ].map(([x, y]) => vp.convertToPdfPoint(x, y) as Pt));
+    // On a turned page the lines run down or up the screen: merge them as
+    // columns, and name the corners as the text sees them (its upper-left...).
+    const rot = ((vp.rotation % 360) + 360) % 360;
+    const t = (b: Box): Box => ({ left: b.top, top: b.left, right: b.bottom, bottom: b.right });
+    const lines = rot % 180 ? mergeLines(boxes.map(t)).map(t) : mergeLines(boxes);
+    const quads = lines.map(({ left: l, top: tp, right: r, bottom: bt }) => {
+      const corners: Record<number, number[][]> = {
+        0: [[l, tp], [r, tp], [l, bt], [r, bt]],
+        90: [[r, tp], [r, bt], [l, tp], [l, bt]],
+        180: [[r, bt], [l, bt], [r, tp], [l, tp]],
+        270: [[l, bt], [l, tp], [r, bt], [r, tp]],
+      };
+      return (corners[rot] ?? corners[0]).map(([x, y]) => vp.convertToPdfPoint(x, y) as Pt);
+    });
     edits.add({ page: n, kind: tool, color, quads });
   }
   sel.removeAllRanges();

@@ -10,6 +10,10 @@ interface SidebarHost {
   goTo(page: number): void;
   currentPage(): number;
   getScale(): number;
+  /** Move a page to a new position (1-based). */
+  movePage(from: number, to: number): void;
+  /** Pages can be dragged to a new place only while editing. */
+  canMovePages(): boolean;
 }
 
 type OutlineNode = Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>[number];
@@ -116,7 +120,10 @@ async function buildThumbs(d: PDFDocumentProxy, gen: number) {
     const label = document.createElement("span");
     label.textContent = String(n);
     item.append(box, label);
-    item.addEventListener("click", () => host.goTo(n));
+    item.addEventListener("click", () => {
+      if (!dragged) host.goTo(n);
+    });
+    item.addEventListener("pointerdown", (e) => startDrag(e, n, item));
     frag.append(item);
     thumbObserver.observe(item);
   }
@@ -146,6 +153,61 @@ async function renderThumb(d: PDFDocumentProxy, gen: number, item: HTMLElement) 
     return; // document closed while rendering
   }
   if (gen === generation) box.replaceChildren(canvas);
+}
+
+// --- moving pages by dragging their thumbnails (while editing) --------------
+// Pointer events rather than HTML drag and drop, which the window's file
+// drop handling takes over on Windows.
+
+let dragged = false;
+
+function startDrag(e: PointerEvent, from: number, item: HTMLElement) {
+  dragged = false;
+  if (e.button !== 0 || !host.canMovePages()) return;
+  const y0 = e.clientY;
+  let target: { el: HTMLElement; after: boolean } | null = null;
+  const clearMark = () => target?.el.classList.remove("drop-before", "drop-after");
+  const move = (ev: PointerEvent) => {
+    if (!dragged && Math.abs(ev.clientY - y0) < 6) return;
+    if (!dragged) {
+      dragged = true;
+      item.classList.add("dragging");
+      item.setPointerCapture(ev.pointerId);
+    }
+    const over = [...thumbsEl.querySelectorAll<HTMLElement>(".thumb")].find((t) => {
+      const r = t.getBoundingClientRect();
+      return ev.clientY >= r.top - 6 && ev.clientY <= r.bottom + 6;
+    });
+    clearMark();
+    target = null;
+    if (over) {
+      const r = over.getBoundingClientRect();
+      target = { el: over, after: ev.clientY > r.top + r.height / 2 };
+      over.classList.add(target.after ? "drop-after" : "drop-before");
+    }
+    // Scroll the list when dragging near its edges.
+    const box = thumbsEl.getBoundingClientRect();
+    if (ev.clientY < box.top + 30) thumbsEl.scrollTop -= 12;
+    else if (ev.clientY > box.bottom - 30) thumbsEl.scrollTop += 12;
+  };
+  const up = () => {
+    item.removeEventListener("pointermove", move);
+    item.removeEventListener("pointerup", up);
+    item.removeEventListener("pointercancel", up);
+    item.classList.remove("dragging");
+    clearMark();
+    if (dragged && target) {
+      const t = Number(target.el.dataset.page);
+      const slot = target.after ? t : t - 1; // pages before the drop point
+      const to = (slot > from - 1 ? slot - 1 : slot) + 1;
+      if (to !== from) host.movePage(from, to);
+    }
+    // The click that follows the drag must not jump to the page.
+    setTimeout(() => (dragged = false), 0);
+  };
+  item.addEventListener("pointermove", move);
+  item.addEventListener("pointerup", up);
+  item.addEventListener("pointercancel", up);
 }
 
 function markCurrentPage() {

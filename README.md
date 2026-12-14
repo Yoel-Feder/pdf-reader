@@ -25,7 +25,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Save (`Ctrl+S`) and Save as (`Ctrl+Shift+S`): edits are written as standard PDF annotations | ✅ Done |
 | Fill in PDF forms; add text anywhere (`T`); draw or type a signature and place it (`S`) | ✅ Done |
 | Print (`Ctrl+P`), with unsaved edits and filled-in forms | ✅ Done |
-| Page tools: rotate, delete, reorder, merge PDFs | Planned |
+| Page tools (Edit > Pages): rotate, delete, move pages (or drag thumbnails), add another PDF's pages; all undoable | ✅ Done |
 
 **Not yet:** changing the existing text of a PDF.
 
