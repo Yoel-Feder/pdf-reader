@@ -2028,6 +2028,9 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
+ "windows",
+ "windows-collections",
+ "windows-future",
 ]
 
 [[package]]

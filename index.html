@@ -21,10 +21,15 @@
       <button id="zoom-in-btn" title="Zoom in (Ctrl+=)" disabled>+</button>
       <button id="fit-btn" title="Fit to width" disabled>Fit width</button>
       <span class="spacer"></span>
-      <!-- Planned features: wired up in later milestones -->
-      <button id="export-word-btn" disabled title="Coming soon">Export to Word</button>
-      <button id="export-image-btn" disabled title="Coming soon">Export as image</button>
-      <button id="share-btn" disabled title="Coming soon">Share</button>
+      <button id="export-word-btn" disabled title="Save the text as a Word document (.docx)">Export to Word</button>
+      <span class="menu-wrap">
+        <button id="export-image-btn" disabled title="Save pages as PNG images" aria-haspopup="menu" aria-expanded="false">Export as image &#9662;</button>
+        <div id="image-menu" class="menu" role="menu" hidden>
+          <button id="export-page-png" role="menuitem">This page&hellip;</button>
+          <button id="export-all-png" role="menuitem">All pages to a folder&hellip;</button>
+        </div>
+      </span>
+      <button id="share-btn" disabled title="Share this PDF (email, Nearby Share, apps)">Share</button>
     </header>
     <main id="viewer">
       <div id="empty-state">
