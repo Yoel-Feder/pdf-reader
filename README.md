@@ -12,9 +12,9 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Continuous scroll, page jump, prev/next, `PgUp`/`PgDn` | ✅ Done |
 | Zoom in/out (`Ctrl +` / `Ctrl -`), fit to width | ✅ Done |
 | Text search inside the PDF | Planned |
-| Export to Word (.docx) | Planned |
-| Export pages as images (PNG/JPG) | Planned |
-| Share button (Windows share sheet / email) | Planned |
+| Export to Word (.docx): text as editable paragraphs, pages without text kept as pictures | ✅ Done |
+| Export as image: current page or all pages to a folder (PNG, 150 DPI) | ✅ Done |
+| Share button (Windows share sheet: Mail, Outlook, Nearby Share, apps) | ✅ Done |
 | Set as default PDF app (open files from Explorer) | ✅ Done |
 
 **Out of scope:** editing PDFs (text, annotations, forms, signatures). This app only reads.
@@ -54,8 +54,11 @@ Double-clicking a PDF while PDF Reader is already open reuses the open window in
 ```
 index.html            UI shell (toolbar + viewer)
 src/main.ts           Opening files, rendering pages with pdf.js, zoom and navigation
+src/export.ts         PDF to Word (.docx) and PNG export
 src/styles.css        Styles (follows Windows light/dark mode)
-src-tauri/            Native Windows side (Rust): window, file dialog, file reading
+src-tauri/            Native Windows side (Rust): window, file dialogs, file reading
+  src/lib.rs          Export save dialogs and file writing (the UI has no write access)
+  src/share.rs        Windows share sheet
   tauri.conf.json     App name, window size, installer settings, .pdf file association
   windows/            Installer hooks that list the app under Windows "Default apps"
   capabilities/       What the UI is allowed to do (open dialog, read .pdf files only)

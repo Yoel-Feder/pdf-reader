@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: open a PDF via the file picker and read it (read-only). No static fs scope: only files picked in the dialog, dropped on the window, or opened from Explorer (the one launched file) are readable.",
+  "description": "Capability for the main window: open a PDF via the file picker and read it (read-only). No static fs scope: only files picked in the dialog, dropped on the window, or opened from Explorer (the one launched file) are readable. The UI has no file write access; Word/PNG exports are written by Rust commands to a place the user picked in a Rust-side dialog.",
   "windows": ["main"],
   "permissions": [
     "core:default",
