@@ -10,6 +10,8 @@ import { renderTextLayer } from "./text-layer";
 import { initSearch, onTextLayerRendered, setSearchDocument } from "./search";
 import { initSidebar, setSidebarDocument } from "./sidebar";
 import { initView, isReadingView, setReadingView } from "./view";
+import { ocrLines, pageHasNoText, recognizePage, renderOcrLayer, stopOcr } from "./ocr";
+import { onOcrText } from "./search";
 import {
   allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
   type ReadingPosition,
@@ -23,7 +25,7 @@ const pageInput = $<HTMLInputElement>("page-input");
 const pageCount = $<HTMLSpanElement>("page-count");
 const zoomLabel = $<HTMLSpanElement>("zoom-label");
 const statusEl = $<HTMLElement>("status");
-const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fullscreen-btn"].map((id) =>
+const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fullscreen-btn", "ocr-btn"].map((id) =>
   $<HTMLButtonElement>(id),
 );
 
@@ -44,6 +46,8 @@ interface Tab {
   scale: number | null;
   pos: ReadingPosition | null;
   el: HTMLElement;
+  /** Set once the "this page is scanned, try OCR" hint has been shown. */
+  scanHintShown?: boolean;
 }
 
 const tabStrip = $<HTMLElement>("tab-strip");
@@ -193,6 +197,8 @@ async function closeTab(tab: Tab) {
 }
 
 async function showNoDocument() {
+  if (ocrRun) ocrRun.cancelled = true;
+  void stopOcr();
   if (isReadingView()) void setReadingView(false);
   doc = null;
   observer?.disconnect();
@@ -251,7 +257,8 @@ async function layoutPages() {
 async function renderPage(n: number) {
   if (!doc || rendered.get(n) === scale) return;
   rendered.set(n, scale);
-  const page = await doc.getPage(n);
+  const d = doc;
+  const page = await d.getPage(n);
   const viewport = page.getViewport({ scale });
   const dpr = window.devicePixelRatio || 1;
   const canvas = document.createElement("canvas");
@@ -274,9 +281,77 @@ async function renderPage(n: number) {
   if (!div.isConnected) return; // zoomed or switched documents while rendering
   div.replaceChildren(canvas);
   try {
-    onTextLayerRendered(n, await renderTextLayer(page, viewport, div));
+    const ocr = ocrLines(d, n);
+    const spans = ocr ? renderOcrLayer(ocr, div) : await renderTextLayer(page, viewport, div);
+    onTextLayerRendered(n, spans);
+    if (!ocr && !spans.some((s) => s.textContent?.trim())) noteScannedPage(n);
   } catch (err) {
     console.warn(`No selectable text on page ${n}:`, err);
+  }
+}
+
+// --- OCR (scanned pages) ---------------------------------------------------
+
+const ocrBtn = $<HTMLButtonElement>("ocr-btn");
+let ocrRun: { doc: PDFDocumentProxy; cancelled: boolean } | null = null;
+
+/** The first time a tab shows a page with no text, point at the OCR button. */
+function noteScannedPage(n: number) {
+  if (!active || active.scanHintShown || ocrRun) return;
+  active.scanHintShown = true;
+  ocrBtn.classList.add("attention");
+  setStatus(`Page ${n} is a scanned image with no text. Click "Recognize text" to make it searchable and copyable.`);
+}
+
+/** Recognize every page without text in the active document, the current page first. */
+async function runOcr() {
+  if (ocrRun) {
+    ocrRun.cancelled = true;
+    return;
+  }
+  if (!doc) return;
+  const run = { doc, cancelled: false };
+  ocrRun = run;
+  ocrBtn.textContent = "Stop OCR";
+  ocrBtn.classList.remove("attention");
+  const d = doc;
+  const first = currentPage();
+  const order = [first, ...Array.from({ length: d.numPages }, (_, i) => i + 1).filter((n) => n !== first)];
+  let done = 0;
+  try {
+    setStatus("Looking for scanned pages…");
+    const todo: number[] = [];
+    for (const n of order) {
+      if (run.cancelled) break;
+      if (!ocrLines(d, n) && (await pageHasNoText(d, n))) todo.push(n);
+    }
+    if (!todo.length && !run.cancelled) {
+      setStatus("Every page already has text, so OCR isn't needed.");
+      return;
+    }
+    for (const n of todo) {
+      if (run.cancelled) break;
+      setStatus(`Recognizing text: page ${n} (${done + 1} of ${todo.length} scanned pages)…${done === 0 ? " The first page takes longer while the OCR engine starts." : ""}`);
+      const lines = await recognizePage(d, n);
+      done++;
+      if (d !== doc) continue; // the user switched tabs; the result is kept for later
+      onOcrText(n);
+      const div = pagesEl.querySelector<HTMLDivElement>(`[data-page="${n}"]`);
+      if (div?.querySelector("canvas")) onTextLayerRendered(n, renderOcrLayer(lines, div));
+    }
+    setStatus(
+      run.cancelled
+        ? `OCR stopped after ${done} page${done === 1 ? "" : "s"}.`
+        : `Recognized text on ${done} scanned page${done === 1 ? "" : "s"}. It can now be selected, copied and searched.`,
+    );
+  } catch (err) {
+    console.error(err);
+    setStatus(`OCR failed: ${err}`);
+  } finally {
+    ocrRun = null;
+    ocrBtn.textContent = "Recognize text";
+    // Free the engine's memory (~100 MB) when no document needs it any more.
+    if (!tabs.length) void stopOcr();
   }
 }
 
@@ -429,6 +504,7 @@ $("next-btn").addEventListener("click", () => goTo(currentPage() + 1));
 $("zoom-in-btn").addEventListener("click", () => void zoom(1));
 $("zoom-out-btn").addEventListener("click", () => void zoom(-1));
 $("fit-btn").addEventListener("click", () => void fitWidth());
+ocrBtn.addEventListener("click", () => void runOcr());
 $("export-word-btn").addEventListener("click", () => void exportWord());
 imageMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleImageMenu(); });
 $("export-page-png").addEventListener("click", () => { toggleImageMenu(false); void exportCurrentPagePng(); });

@@ -82,6 +82,9 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 .dropdown label { display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 13px; }
 .dropdown label:has(input:disabled) { opacity: 0.5; }
 
+/* OCR button is outlined once a scanned page has been seen */
+#ocr-btn.attention:not(:disabled) { border-color: #4a7dff; box-shadow: 0 0 0 2px rgba(74, 125, 255, 0.35); }
+
 /* Full-screen reading view (F11): only the pages */
 body.reading .toolbar, body.reading #tab-strip, body.reading #status, body.reading #sidebar { display: none; }
 #exit-reading {
