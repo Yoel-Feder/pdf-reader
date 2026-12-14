@@ -4,6 +4,7 @@
 // copy the exact layout). Pages with no text, such as scans, are put into the
 // document as a picture of the page so nothing is lost.
 
+import { APP_NAME } from "./brand";
 import {
   Document,
   ImageRun,
@@ -214,7 +215,7 @@ export async function pdfToDocx(
   };
   const word = new Document({
     title,
-    creator: "PDF Reader",
+    creator: APP_NAME,
     styles: { default: { document: { run: { font: "Calibri" } } } },
     sections: [section],
   });

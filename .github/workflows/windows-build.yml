@@ -64,12 +64,12 @@ jobs:
           cp "$(ls bundle/msi/*.msi | head -n 1)" PDF-Reader.msi
           notes="Newest build of main ($(date -u '+%Y-%m-%d %H:%M UTC'), commit ${GITHUB_SHA::7}).
 
-          Download **PDF-Reader-Setup.exe** and run it to install or update PDF Reader."
+          Download **PDF-Reader-Setup.exe** and run it to install or update Folio."
           if gh release view latest >/dev/null 2>&1; then
             # Point the tag at this commit, then refresh the notes and files.
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-            gh release edit latest --title "PDF Reader (latest)" --notes "$notes" --latest
+            gh release edit latest --title "Folio (latest)" --notes "$notes" --latest
           else
-            gh release create latest --target "$GITHUB_SHA" --title "PDF Reader (latest)" --notes "$notes" --latest
+            gh release create latest --target "$GITHUB_SHA" --title "Folio (latest)" --notes "$notes" --latest
           fi
           gh release upload latest PDF-Reader-Setup.exe PDF-Reader.msi --clobber
