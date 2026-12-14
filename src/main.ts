@@ -1,5 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as pdfjs from "pdfjs-dist";
@@ -175,4 +177,13 @@ void getCurrentWebview().onDragDropEvent((event) => {
     if (pdf) void openPath(pdf);
     else setStatus("Only PDF files can be opened.");
   }
+});
+
+// Opened from Explorer (double-click, "Open with", or PDF Reader set as the
+// default PDF app). The native side has already allowed reading that one file.
+// A PDF opened while the app is running arrives as an event; the PDF the app
+// was started with is picked up once here, after the listener is in place.
+void listen<string>("open-file", (event) => void openPath(event.payload)).then(async () => {
+  const launchFile = await invoke<string | null>("take_launch_file");
+  if (launchFile) await openPath(launchFile);
 });

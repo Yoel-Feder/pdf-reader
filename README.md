@@ -15,7 +15,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Export to Word (.docx) | Planned |
 | Export pages as images (PNG/JPG) | Planned |
 | Share button (Windows share sheet / email) | Planned |
-| Set as default PDF app (open files from Explorer) | Planned |
+| Set as default PDF app (open files from Explorer) | ✅ Done |
 
 **Out of scope:** editing PDFs (text, annotations, forms, signatures). This app only reads.
 
@@ -38,6 +38,17 @@ npm run tauri build    # makes an installer in src-tauri\target\release\bundle\
 
 **No setup at all:** every push to `main` builds a Windows installer on GitHub Actions. Open the **Actions** tab, pick the latest **Windows build** run, and download `pdf-reader-windows-installer`.
 
+## Make it your default PDF app
+
+Install with the **setup .exe** (NSIS installer). It registers PDF Reader for `.pdf` files, but Windows always asks you to confirm a new default once:
+
+1. Right-click any PDF, choose **Open with** > **Choose another app**.
+2. Pick **PDF Reader**, then click **Always**.
+
+Or go to **Settings** > **Apps** > **Default apps**, search for `.pdf`, and pick **PDF Reader**.
+
+Double-clicking a PDF while PDF Reader is already open reuses the open window instead of starting a second copy.
+
 ## Project layout
 
 ```
@@ -45,7 +56,8 @@ index.html            UI shell (toolbar + viewer)
 src/main.ts           Opening files, rendering pages with pdf.js, zoom and navigation
 src/styles.css        Styles (follows Windows light/dark mode)
 src-tauri/            Native Windows side (Rust): window, file dialog, file reading
-  tauri.conf.json     App name, window size, installer settings
+  tauri.conf.json     App name, window size, installer settings, .pdf file association
+  windows/            Installer hooks that list the app under Windows "Default apps"
   capabilities/       What the UI is allowed to do (open dialog, read .pdf files only)
 .github/workflows/    Windows installer build
 ```
