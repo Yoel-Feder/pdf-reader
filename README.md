@@ -41,7 +41,7 @@ npm run tauri dev      # opens the app with live reload
 npm run tauri build    # makes an installer in src-tauri\target\release\bundle\
 ```
 
-**No setup at all:** every push to `main` builds a Windows installer on GitHub Actions. Open the **Actions** tab, pick the latest **Windows build** run, and download `pdf-reader-windows-installer`.
+**Just want the app?** Download [PDF-Reader-Setup.exe](https://github.com/Yoel-Feder/pdf-reader/releases/latest/download/PDF-Reader-Setup.exe) and run it. Every change merged into `main` is built on GitHub Actions and replaces that download, so the link always gives the newest version.
 
 ## Make it your default PDF app
 
