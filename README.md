@@ -12,7 +12,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Continuous scroll, page jump, prev/next, `PgUp`/`PgDn` | ✅ Done |
 | Zoom in/out (`Ctrl +` / `Ctrl -`), fit to width | ✅ Done |
 | Select and copy text (`Ctrl+C`) | ✅ Done |
-| Text search inside the PDF | Planned |
+| Find in document (`Ctrl+F`, `Enter`/`F3` for next), every match highlighted | ✅ Done |
 | Export to Word (.docx) | Planned |
 | Export pages as images (PNG/JPG) | Planned |
 | Share button (Windows share sheet / email) | Planned |
@@ -45,6 +45,7 @@ npm run tauri build    # makes an installer in src-tauri\target\release\bundle\
 index.html            UI shell (toolbar + viewer)
 src/main.ts           Opening files, rendering pages with pdf.js, zoom and navigation
 src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+C)
+src/search.ts         Find bar: searches every page, highlights matches
 src/styles.css        Styles (follows Windows light/dark mode)
 src-tauri/            Native Windows side (Rust): window, file dialog, file reading
   tauri.conf.json     App name, window size, installer settings
