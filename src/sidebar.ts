@@ -80,6 +80,9 @@ export async function setSidebarDocument(next: PDFDocumentProxy | null) {
   toggleBtn.disabled = !next;
   sidebar.classList.toggle("no-doc", !next);
   if (!next) return;
+  // Let the first page of the document draw before thumbnails compete with it.
+  await new Promise((r) => requestIdleCallback(r, { timeout: 600 }));
+  if (gen !== generation) return;
   await buildThumbs(next, gen);
   await buildOutline(next, gen);
 }

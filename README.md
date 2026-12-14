@@ -57,7 +57,8 @@ Double-clicking a PDF while PDF Reader is already open reuses the open window in
 
 ```
 index.html            UI shell (toolbar + viewer)
-src/main.ts           Opening files, rendering pages with pdf.js, zoom and navigation
+src/main.ts           Opening files, tabs, rendering pages with pdf.js, zoom and navigation
+src/pdf.ts            Loads pdf.js on demand and shares one warmed-up pdf.js worker
 src/export.ts         PDF to Word (.docx) and PNG export
 src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+C)
 src/search.ts         Find bar: searches every page, highlights matches
@@ -65,11 +66,11 @@ src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)
 src/recent.ts         Recent files menu and start screen, last-read page per PDF
 src/view.ts           Theme (system/light/dark, dark pages) and full-screen reading view
 src/styles.css        Styles (light and dark themes)
-src-tauri/            Native Windows side (Rust): window, file dialog, file reading
+src-tauri/            Native Windows side (Rust): window, file dialogs, file reading
+  src/lib.rs          Launch file, export save dialogs and file writing (the UI has no write access)
   src/recent.rs       Recent-files list (only files you opened can be reopened)
-  tauri.conf.json     App name, window size, installer settings
-  src/lib.rs          Export save dialogs and file writing (the UI has no write access)
   src/share.rs        Windows share sheet
+  tauri.conf.json     App name, window size, installer settings, .pdf file association
   windows/            Installer hooks that list the app under Windows "Default apps"
   capabilities/       What the UI is allowed to do (open dialog, read .pdf files only)
 .github/workflows/    Windows installer build
