@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { renderTextLayer } from "./text-layer";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -107,7 +108,13 @@ async function renderPage(n: number) {
     viewport,
     transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
   }).promise;
+  if (!div.isConnected) return; // zoomed or switched documents while rendering
   div.replaceChildren(canvas);
+  try {
+    await renderTextLayer(page, viewport, div);
+  } catch (err) {
+    console.warn(`No selectable text on page ${n}:`, err);
+  }
 }
 
 function currentPage(): number {
