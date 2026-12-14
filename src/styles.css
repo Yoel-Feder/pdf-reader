@@ -22,6 +22,14 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 .sep { width: 1px; height: 20px; background: #d0d0d4; margin: 0 4px; }
 .spacer { flex: 1; }
 #zoom-label { min-width: 44px; text-align: center; }
+.menu-wrap { position: relative; }
+.menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 200px;
+  display: flex; flex-direction: column; padding: 4px; background: #fff;
+  border: 1px solid #c4c4c8; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+.menu[hidden] { display: none; }
+.toolbar .menu button { border: none; text-align: left; padding: 6px 10px; background: transparent; }
 
 /* Tabs (one per open PDF) */
 #tab-strip {
@@ -169,6 +177,7 @@ body.drag-over #viewer { outline: 3px dashed #4a7dff; outline-offset: -6px; }
   .toolbar button { background: #2f2f33; border-color: #4a4a4f; color: inherit; }
   .toolbar button:hover:not(:disabled) { background: #3a3a3f; }
   .sep { background: #3a3a3e; }
+  .menu { background: #2f2f33; border-color: #4a4a4f; }
   #empty-state, #status { color: #aaa; }
   #tab-strip { background: #19191b; border-color: #3a3a3e; }
   .tab:hover { background: #2a2a2e; }
