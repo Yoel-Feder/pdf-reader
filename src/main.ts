@@ -7,6 +7,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { renderTextLayer } from "./text-layer";
 import { initSearch, onTextLayerRendered, setSearchDocument } from "./search";
+import { initSidebar, setSidebarDocument } from "./sidebar";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -45,6 +46,7 @@ async function openPath(path: string) {
     await doc?.loadingTask.destroy();
     doc = await pdfjs.getDocument({ data }).promise;
     setSearchDocument(doc);
+    void setSidebarDocument(doc);
     const name = path.split(/[\\/]/).pop() ?? path;
     await getCurrentWindow().setTitle(`${name} - PDF Reader`);
     emptyState.hidden = true;
@@ -156,6 +158,7 @@ async function fitWidth() {
 
 // --- wiring -------------------------------------------------------------
 initSearch({ viewer, goTo });
+initSidebar({ viewer, goTo, currentPage, getScale: () => scale });
 $("open-btn").addEventListener("click", () => void pickAndOpen());
 $("prev-btn").addEventListener("click", () => goTo(currentPage() - 1));
 $("next-btn").addEventListener("click", () => goTo(currentPage() + 1));
