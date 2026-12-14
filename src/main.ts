@@ -8,6 +8,10 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { renderTextLayer } from "./text-layer";
 import { initSearch, onTextLayerRendered, setSearchDocument } from "./search";
 import { initSidebar, setSidebarDocument } from "./sidebar";
+import {
+  allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
+  type ReadingPosition,
+} from "./recent";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -25,6 +29,20 @@ const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-
 
 const ZOOM_STEPS = [0.25, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
+/** One open PDF. Only the active tab's pages are in the DOM. */
+interface Tab {
+  path: string;
+  name: string;
+  doc: PDFDocumentProxy;
+  /** Zoom and position to restore when switching back; scale null = fit width. */
+  scale: number | null;
+  pos: ReadingPosition | null;
+  el: HTMLElement;
+}
+
+const tabStrip = $<HTMLElement>("tab-strip");
+const tabs: Tab[] = [];
+let active: Tab | null = null;
 let doc: PDFDocumentProxy | null = null;
 let scale = 1;
 let observer: IntersectionObserver | null = null;
@@ -39,28 +57,146 @@ async function pickAndOpen() {
   if (typeof path === "string") await openPath(path);
 }
 
+/** Open a PDF in a new tab, or switch to its tab if it is already open. */
 async function openPath(path: string) {
+  const existing = tabs.find((t) => samePath(t.path, path));
+  if (existing) return switchTo(existing);
+  const name = path.split(/[\\/]/).pop() ?? path;
   try {
     setStatus(`Opening ${path}…`);
     const data = await readFile(path);
-    await doc?.loadingTask.destroy();
-    doc = await pdfjs.getDocument({ data }).promise;
-    setSearchDocument(doc);
-    void setSidebarDocument(doc);
-    const name = path.split(/[\\/]/).pop() ?? path;
-    await getCurrentWindow().setTitle(`${name} - PDF Reader`);
-    emptyState.hidden = true;
-    pageInput.disabled = false;
-    pageInput.max = String(doc.numPages);
-    pageCount.textContent = `/ ${doc.numPages}`;
-    navButtons.forEach((b) => (b.disabled = false));
-    await fitWidth();
-    viewer.scrollTop = 0;
-    setStatus(`${name} · ${doc.numPages} page${doc.numPages === 1 ? "" : "s"}`);
+    const newDoc = await pdfjs.getDocument({ data }).promise;
+    const tab: Tab = { path, name, doc: newDoc, scale: null, pos: loadPosition(path), el: makeTabEl(name, path) };
+    tabs.push(tab);
+    tabStrip.append(tab.el);
+    tabStrip.hidden = false;
+    tab.el.addEventListener("click", () => void switchTo(tab));
+    tab.el.addEventListener("auxclick", (e) => { if (e.button === 1) void closeTab(tab); });
+    tab.el.querySelector(".tab-close")!.addEventListener("click", (e) => { e.stopPropagation(); void closeTab(tab); });
+    await switchTo(tab);
+    void rememberRecent(path);
   } catch (err) {
     console.error(err);
-    setStatus(`Could not open file: ${err}`);
+    setStatus(`Could not open ${name}: ${err}`);
   }
+}
+
+/** Reopen a file from the recent list (needs read access granted again). */
+async function openRecent(path: string) {
+  if (tabs.some((t) => samePath(t.path, path)) || (await allowRecent(path))) await openPath(path);
+  else setStatus(`${path} is no longer available.`);
+}
+
+function makeTabEl(name: string, path: string): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "tab";
+  el.setAttribute("role", "tab");
+  el.title = path;
+  const label = document.createElement("span");
+  label.className = "tab-name";
+  label.textContent = name;
+  const close = document.createElement("button");
+  close.className = "tab-close";
+  close.title = "Close (Ctrl+W)";
+  close.textContent = "×";
+  el.append(label, close);
+  return el;
+}
+
+/** Where the reader is in the active document. */
+function readingPosition(): ReadingPosition | null {
+  if (!doc) return null;
+  const page = currentPage();
+  const div = pagesEl.querySelector<HTMLElement>(`[data-page="${page}"]`);
+  if (!div) return null;
+  const offset = (viewer.scrollTop - div.offsetTop) / div.offsetHeight;
+  return { page, offset: Math.min(Math.max(offset, 0), 1) };
+}
+
+function restorePosition(pos: ReadingPosition | null) {
+  if (!doc || !pos) return void (viewer.scrollTop = 0);
+  const n = Math.min(pos.page, doc.numPages);
+  const div = pagesEl.querySelector<HTMLElement>(`[data-page="${n}"]`);
+  if (!div) return;
+  viewer.scrollTop = div.offsetTop + pos.offset * div.offsetHeight;
+  pageInput.value = String(n);
+}
+
+/** Save the active tab's place, in the tab and on disk for next time. */
+function saveActive() {
+  if (!active) return;
+  const pos = readingPosition();
+  if (!pos) return;
+  active.pos = pos;
+  active.scale = scale;
+  savePosition(active.path, pos);
+}
+
+async function switchTo(tab: Tab) {
+  if (tab === active) return;
+  saveActive();
+  active = tab;
+  doc = tab.doc;
+  for (const t of tabs) {
+    t.el.classList.toggle("active", t === tab);
+    t.el.setAttribute("aria-selected", String(t === tab));
+  }
+  tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  setSearchDocument(doc);
+  void setSidebarDocument(doc);
+  await getCurrentWindow().setTitle(`${tab.name} - PDF Reader`);
+  emptyState.hidden = true;
+  pageInput.disabled = false;
+  pageInput.max = String(doc.numPages);
+  pageCount.textContent = `/ ${doc.numPages}`;
+  navButtons.forEach((b) => (b.disabled = false));
+  if (tab.scale === null) await fitWidth();
+  else {
+    scale = tab.scale;
+    await layoutPages();
+  }
+  if (active !== tab) return; // switched again meanwhile
+  restorePosition(tab.pos);
+  const where = tab.pos && tab.pos.page > 1 ? ` · back on page ${Math.min(tab.pos.page, doc.numPages)}` : "";
+  setStatus(`${tab.name} · ${doc.numPages} page${doc.numPages === 1 ? "" : "s"}${where}`);
+}
+
+async function closeTab(tab: Tab) {
+  const i = tabs.indexOf(tab);
+  if (i < 0) return;
+  if (tab === active) saveActive();
+  tabs.splice(i, 1);
+  tab.el.remove();
+  if (tab === active) {
+    active = null;
+    const next = tabs[Math.min(i, tabs.length - 1)];
+    if (next) await switchTo(next);
+    else await showNoDocument();
+  }
+  void tab.doc.loadingTask.destroy();
+}
+
+async function showNoDocument() {
+  doc = null;
+  observer?.disconnect();
+  rendered.clear();
+  pagesEl.replaceChildren();
+  tabStrip.hidden = true;
+  emptyState.hidden = false;
+  pageInput.disabled = true;
+  pageInput.value = "1";
+  pageCount.textContent = "/ 0";
+  navButtons.forEach((b) => (b.disabled = true));
+  setSearchDocument(null);
+  void setSidebarDocument(null);
+  setStatus("");
+  await getCurrentWindow().setTitle("PDF Reader");
+}
+
+function cycleTab(dir: 1 | -1) {
+  if (tabs.length < 2 || !active) return;
+  const i = tabs.indexOf(active);
+  void switchTo(tabs[(i + dir + tabs.length) % tabs.length]);
 }
 
 /** Lay out placeholder boxes for every page, then render the visible ones lazily. */
@@ -159,6 +295,7 @@ async function fitWidth() {
 // --- wiring -------------------------------------------------------------
 initSearch({ viewer, goTo });
 initSidebar({ viewer, goTo, currentPage, getScale: () => scale });
+initRecent((path) => void openRecent(path));
 $("open-btn").addEventListener("click", () => void pickAndOpen());
 $("prev-btn").addEventListener("click", () => goTo(currentPage() - 1));
 $("next-btn").addEventListener("click", () => goTo(currentPage() + 1));
@@ -166,11 +303,22 @@ $("zoom-in-btn").addEventListener("click", () => void zoom(1));
 $("zoom-out-btn").addEventListener("click", () => void zoom(-1));
 $("fit-btn").addEventListener("click", () => void fitWidth());
 pageInput.addEventListener("change", () => goTo(Number(pageInput.value)));
+let saveTimer = 0;
 viewer.addEventListener("scroll", () => {
   if (doc && document.activeElement !== pageInput) pageInput.value = String(currentPage());
+  // Remember the place shortly after scrolling stops, so it survives closing the app.
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(saveActive, 400);
 });
+window.addEventListener("pagehide", saveActive);
 
 window.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.key.toLowerCase() === "w") { e.preventDefault(); if (active) void closeTab(active); return; }
+  if (e.ctrlKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
+    e.preventDefault();
+    cycleTab(e.key === "PageUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1);
+    return;
+  }
   if (e.ctrlKey && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); }
   else if (e.ctrlKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); void zoom(1); }
   else if (e.ctrlKey && e.key === "-") { e.preventDefault(); void zoom(-1); }
@@ -184,8 +332,8 @@ void getCurrentWebview().onDragDropEvent((event) => {
   if (p.type === "enter" || p.type === "over") document.body.classList.add("drag-over");
   else document.body.classList.remove("drag-over");
   if (p.type === "drop") {
-    const pdf = p.paths.find((f) => f.toLowerCase().endsWith(".pdf"));
-    if (pdf) void openPath(pdf);
+    const pdfs = p.paths.filter((f) => f.toLowerCase().endsWith(".pdf"));
+    if (pdfs.length) void (async () => { for (const f of pdfs) await openPath(f); })();
     else setStatus("Only PDF files can be opened.");
   }
 });

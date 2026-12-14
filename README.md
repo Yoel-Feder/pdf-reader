@@ -14,6 +14,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Select and copy text (`Ctrl+C`) | ✅ Done |
 | Find in document (`Ctrl+F`, `Enter`/`F3` for next), every match highlighted | ✅ Done |
 | Sidebar with page thumbnails and the PDF's bookmarks (`F4`) | ✅ Done |
+| Tabs (`Ctrl+Tab`, `Ctrl+W`), recent files, reopen each PDF on the page you left | ✅ Done |
 | Export to Word (.docx) | Planned |
 | Export pages as images (PNG/JPG) | Planned |
 | Share button (Windows share sheet / email) | Planned |
@@ -48,8 +49,10 @@ src/main.ts           Opening files, rendering pages with pdf.js, zoom and navig
 src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+C)
 src/search.ts         Find bar: searches every page, highlights matches
 src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)
+src/recent.ts         Recent files menu and start screen, last-read page per PDF
 src/styles.css        Styles (follows Windows light/dark mode)
 src-tauri/            Native Windows side (Rust): window, file dialog, file reading
+  src/recent.rs       Recent-files list (only files you opened can be reopened)
   tauri.conf.json     App name, window size, installer settings
   capabilities/       What the UI is allowed to do (open dialog, read .pdf files only)
 .github/workflows/    Windows installer build

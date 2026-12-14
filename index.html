@@ -11,6 +11,10 @@
     <header class="toolbar">
       <button id="sidebar-btn" title="Show or hide the sidebar (F4)" aria-pressed="false" disabled>&#9776;</button>
       <button id="open-btn" title="Open PDF (Ctrl+O)">Open</button>
+      <span class="dropdown-wrap">
+        <button id="recent-btn" title="Recent files" aria-haspopup="menu" aria-expanded="false" disabled>Recent &#9662;</button>
+        <div id="recent-menu" class="dropdown" role="menu" hidden></div>
+      </span>
       <span class="sep"></span>
       <button id="prev-btn" title="Previous page" disabled>&#9650;</button>
       <input id="page-input" type="number" min="1" value="1" disabled />
@@ -27,29 +31,31 @@
       <button id="export-image-btn" disabled title="Coming soon">Export as image</button>
       <button id="share-btn" disabled title="Coming soon">Share</button>
     </header>
-    <div id="find-bar" role="search" hidden>
-      <input id="find-input" type="search" placeholder="Find in document" aria-label="Find in document" spellcheck="false" />
-      <span id="find-count" aria-live="polite"></span>
-      <button id="find-prev" title="Previous match (Shift+Enter)">&#9650;</button>
-      <button id="find-next" title="Next match (Enter)">&#9660;</button>
-      <button id="find-close" title="Close (Esc)">&times;</button>
-    </div>
+    <nav id="tab-strip" role="tablist" aria-label="Open documents" hidden></nav>
     <div id="workspace">
-    <aside id="sidebar" class="no-doc" aria-label="Sidebar" hidden>
-      <div class="sidebar-tabs" role="tablist">
-        <button id="tab-thumbs" role="tab" aria-selected="true">Pages</button>
-        <button id="tab-outline" role="tab" aria-selected="false">Bookmarks</button>
+      <div id="find-bar" role="search" hidden>
+        <input id="find-input" type="search" placeholder="Find in document" aria-label="Find in document" spellcheck="false" />
+        <span id="find-count" aria-live="polite"></span>
+        <button id="find-prev" title="Previous match (Shift+Enter)">&#9650;</button>
+        <button id="find-next" title="Next match (Enter)">&#9660;</button>
+        <button id="find-close" title="Close (Esc)">&times;</button>
       </div>
-      <div id="thumbs" class="sidebar-pane" role="tabpanel"></div>
-      <div id="outline" class="sidebar-pane" role="tabpanel" hidden></div>
-    </aside>
-    <main id="viewer">
-      <div id="empty-state">
-        <p>Open a PDF to start reading.</p>
-        <p class="hint">Click <strong>Open</strong>, press <kbd>Ctrl</kbd>+<kbd>O</kbd>, or drop a PDF onto this window.</p>
-      </div>
-      <div id="pages"></div>
-    </main>
+      <aside id="sidebar" class="no-doc" aria-label="Sidebar" hidden>
+        <div class="sidebar-tabs" role="tablist">
+          <button id="tab-thumbs" role="tab" aria-selected="true">Pages</button>
+          <button id="tab-outline" role="tab" aria-selected="false">Bookmarks</button>
+        </div>
+        <div id="thumbs" class="sidebar-pane" role="tabpanel"></div>
+        <div id="outline" class="sidebar-pane" role="tabpanel" hidden></div>
+      </aside>
+      <main id="viewer">
+        <div id="empty-state">
+          <p>Open a PDF to start reading.</p>
+          <p class="hint">Click <strong>Open</strong>, press <kbd>Ctrl</kbd>+<kbd>O</kbd>, or drop a PDF onto this window.</p>
+          <div id="recent-start"></div>
+        </div>
+        <div id="pages"></div>
+      </main>
     </div>
     <footer id="status"></footer>
   </body>
