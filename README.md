@@ -46,7 +46,8 @@ npm run tauri build    # makes an installer in src-tauri\target\release\bundle\
 
 ```
 index.html            UI shell (toolbar + viewer)
-src/main.ts           Opening files, rendering pages with pdf.js, zoom and navigation
+src/main.ts           Opening files, tabs, rendering pages with pdf.js, zoom and navigation
+src/pdf.ts            Loads pdf.js on demand and shares one warmed-up pdf.js worker
 src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+C)
 src/search.ts         Find bar: searches every page, highlights matches
 src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)

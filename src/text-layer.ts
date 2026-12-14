@@ -1,5 +1,5 @@
-import { TextLayer } from "pdfjs-dist";
 import type { PDFPageProxy, PageViewport } from "pdfjs-dist";
+import { loadPdfjs } from "./pdf";
 import "./text-layer.css";
 
 /**
@@ -18,6 +18,7 @@ export async function renderTextLayer(
   pageDiv.style.setProperty("--scale-round-x", "1px");
   pageDiv.style.setProperty("--scale-round-y", "1px");
 
+  const { TextLayer } = await loadPdfjs();
   const container = document.createElement("div");
   container.className = "textLayer";
   const layer = new TextLayer({

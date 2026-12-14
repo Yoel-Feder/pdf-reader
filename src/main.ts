@@ -2,9 +2,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { loadPdfjs, openDocument, warmUpPdfjs } from "./pdf";
 import { renderTextLayer } from "./text-layer";
 import { initSearch, onTextLayerRendered, setSearchDocument } from "./search";
 import { initSidebar, setSidebarDocument } from "./sidebar";
@@ -13,8 +12,6 @@ import {
   allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
   type ReadingPosition,
 } from "./recent";
-
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const viewer = $<HTMLElement>("viewer");
@@ -67,8 +64,9 @@ async function openPath(path: string) {
   const name = path.split(/[\\/]/).pop() ?? path;
   try {
     setStatus(`Opening ${path}…`);
-    const data = await readFile(path);
-    const newDoc = await pdfjs.getDocument({ data }).promise;
+    // Read the file while pdf.js loads, if it hasn't yet.
+    const [data] = await Promise.all([readFile(path), loadPdfjs()]);
+    const newDoc = await openDocument(data);
     const tab: Tab = { path, name, doc: newDoc, scale: null, pos: loadPosition(path), el: makeTabEl(name, path) };
     tabs.push(tab);
     tabStrip.append(tab.el);
@@ -304,6 +302,7 @@ initSearch({ viewer, goTo });
 initSidebar({ viewer, goTo, currentPage, getScale: () => scale });
 initRecent((path) => void openRecent(path));
 initView();
+warmUpPdfjs();
 
 // Keep "Fit width" fitted when the window or reading view changes size.
 let refitTimer = 0;
