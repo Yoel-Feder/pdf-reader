@@ -11,6 +11,7 @@
     "dialog:allow-open",
     "dialog:allow-ask",
     "core:window:allow-destroy",
+    "core:webview:allow-print",
     "fs:allow-read-file"
   ]
 }

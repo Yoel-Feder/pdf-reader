@@ -342,3 +342,15 @@ body.editing .annot.image { cursor: move; }
 .sign-actions button.soft { background: var(--control); }
 .sign-actions button[hidden] { display: none; }
 .sign-actions button:disabled { opacity: 0.4; cursor: default; }
+
+/* Printing: only the pages rendered by print.ts are printed */
+#print-area { display: none; }
+@media print {
+  @page { margin: 0; }
+  body { display: block; height: auto; background: #fff; }
+  body > :not(#print-area) { display: none !important; }
+  #print-area { display: block; }
+  .print-page { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; overflow: hidden; break-after: page; }
+  .print-page:last-child { break-after: auto; }
+  .print-page img { max-width: 100%; max-height: 100%; object-fit: contain; }
+}
