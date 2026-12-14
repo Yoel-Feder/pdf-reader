@@ -31,7 +31,47 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 .menu[hidden] { display: none; }
 .toolbar .menu button { border: none; text-align: left; padding: 6px 10px; background: transparent; }
 
-#workspace { flex: 1; display: flex; min-height: 0; }
+/* Tabs (one per open PDF) */
+#tab-strip {
+  display: flex; gap: 2px; padding: 4px 8px 0; overflow-x: auto;
+  background: #ececef; border-bottom: 1px solid #d0d0d4; scrollbar-width: thin;
+}
+#tab-strip[hidden] { display: none; }
+.tab {
+  display: flex; align-items: center; gap: 6px; max-width: 220px; min-width: 90px;
+  padding: 4px 4px 4px 10px; border: 1px solid transparent; border-bottom: none;
+  border-radius: 6px 6px 0 0; cursor: default; font-size: 13px; user-select: none;
+}
+.tab:hover { background: #e0e0e5; }
+.tab.active { background: #fafafa; border-color: #d0d0d4; margin-bottom: -1px; }
+.tab-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-close {
+  font: inherit; line-height: 1; width: 20px; height: 20px; padding: 0; border: none;
+  border-radius: 4px; background: none; color: inherit; cursor: pointer; opacity: 0.6;
+}
+.tab-close:hover { background: #d4d4da; opacity: 1; }
+
+/* Recent files: toolbar menu and start screen */
+.dropdown-wrap { position: relative; }
+.dropdown {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; width: 340px; max-height: 60vh; overflow: auto;
+  display: flex; flex-direction: column; padding: 4px; background: #fff;
+  border: 1px solid #c4c4c8; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+.dropdown[hidden] { display: none; }
+.recent-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%;
+  font: inherit; text-align: left; padding: 5px 10px; border: none; border-radius: 4px;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.toolbar .dropdown .recent-item { border: none; background: transparent; }
+.recent-item:hover, .toolbar .dropdown .recent-item:hover { background: #ececf0; }
+.recent-name, .recent-dir { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-dir { font-size: 11px; color: #777; }
+#recent-start { margin-top: 18px; width: 360px; max-width: 90%; }
+#recent-start h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px 10px; color: #555; }
+
+#workspace { flex: 1; display: flex; min-height: 0; position: relative; }
 #viewer { flex: 1; overflow: auto; position: relative; }
 
 /* Sidebar: page thumbnails and bookmarks (F4) */
@@ -81,7 +121,7 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 
 /* Find bar (Ctrl+F) and search highlights */
 #find-bar {
-  position: fixed; top: 46px; right: 24px; z-index: 20;
+  position: absolute; top: 8px; right: 24px; z-index: 20;
   display: flex; align-items: center; gap: 4px; padding: 6px 8px;
   background: #fafafa; border: 1px solid #c4c4c8; border-radius: 6px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
@@ -101,6 +141,7 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
   position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; color: #555;
 }
+#empty-state[hidden] { display: none; }
 #empty-state .hint { font-size: 12px; color: #777; }
 body.drag-over #viewer { outline: 3px dashed #4a7dff; outline-offset: -6px; }
 #status { padding: 3px 10px; font-size: 12px; color: #555; background: #fafafa; border-top: 1px solid #d0d0d4; min-height: 22px; }
@@ -113,6 +154,13 @@ body.drag-over #viewer { outline: 3px dashed #4a7dff; outline-offset: -6px; }
   .sep { background: #3a3a3e; }
   .menu { background: #2f2f33; border-color: #4a4a4f; }
   #empty-state, #status { color: #aaa; }
+  #tab-strip { background: #19191b; border-color: #3a3a3e; }
+  .tab:hover { background: #2a2a2e; }
+  .tab.active { background: #1f1f22; border-color: #3a3a3e; }
+  .tab-close:hover { background: #3a3a3f; }
+  .dropdown { background: #2f2f33; border-color: #4a4a4f; }
+  .recent-item:hover, .toolbar .dropdown .recent-item:hover { background: #3a3a3f; }
+  .recent-dir, #recent-start h2 { color: #999; }
   #sidebar { background: #252528; border-color: #3a3a3e; }
   .sidebar-tabs { border-color: #3a3a3e; }
   .sidebar-tabs button[aria-selected="true"] { background: #3a3a3f; border-color: #4a4a4f; }

@@ -5,6 +5,7 @@ use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WebviewEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
 
+mod recent;
 #[cfg(windows)]
 mod share;
 
@@ -259,6 +260,7 @@ pub fn run() {
         .manage(LaunchFile::default())
         .manage(Export::default())
         .setup(|app| {
+            app.manage(recent::load(app.handle()));
             // First launch: e.g. a PDF double-clicked in Explorer with no window open.
             let cwd = std::env::current_dir().unwrap_or_default();
             if let Some(path) = pdf_from_args(std::env::args(), &cwd).and_then(|p| allow(app.handle(), &p)) {
@@ -285,7 +287,11 @@ pub fn run() {
             pick_export_file,
             pick_export_folder,
             write_export,
-            share_file
+            share_file,
+            recent::recent_files,
+            recent::remember_recent,
+            recent::forget_recent,
+            recent::allow_recent,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

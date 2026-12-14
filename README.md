@@ -14,6 +14,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Select and copy text (`Ctrl+C`) | ✅ Done |
 | Find in document (`Ctrl+F`, `Enter`/`F3` for next), every match highlighted | ✅ Done |
 | Sidebar with page thumbnails and the PDF's bookmarks (`F4`) | ✅ Done |
+| Tabs (`Ctrl+Tab`, `Ctrl+W`), recent files, reopen each PDF on the page you left | ✅ Done |
 | Export to Word (.docx): text as editable paragraphs, pages without text kept as pictures | ✅ Done |
 | Export as image: current page or all pages to a folder (PNG, 150 DPI) | ✅ Done |
 | Share button (Windows share sheet: Mail, Outlook, Nearby Share, apps) | ✅ Done |
@@ -60,11 +61,13 @@ src/export.ts         PDF to Word (.docx) and PNG export
 src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+C)
 src/search.ts         Find bar: searches every page, highlights matches
 src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)
+src/recent.ts         Recent files menu and start screen, last-read page per PDF
 src/styles.css        Styles (follows Windows light/dark mode)
-src-tauri/            Native Windows side (Rust): window, file dialogs, file reading
+src-tauri/            Native Windows side (Rust): window, file dialog, file reading
+  src/recent.rs       Recent-files list (only files you opened can be reopened)
+  tauri.conf.json     App name, window size, installer settings
   src/lib.rs          Export save dialogs and file writing (the UI has no write access)
   src/share.rs        Windows share sheet
-  tauri.conf.json     App name, window size, installer settings, .pdf file association
   windows/            Installer hooks that list the app under Windows "Default apps"
   capabilities/       What the UI is allowed to do (open dialog, read .pdf files only)
 .github/workflows/    Windows installer build
