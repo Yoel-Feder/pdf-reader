@@ -24,6 +24,9 @@ tauri-plugin-fs = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-single-instance = "2"
+# Automatic updates (src/update.rs). Only HTTPS with rustls; no zip/tar support,
+# since Windows updates are the signed NSIS installer itself.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 
 # Windows share sheet (DataTransferManager) for the Share button.
 [target.'cfg(windows)'.dependencies]

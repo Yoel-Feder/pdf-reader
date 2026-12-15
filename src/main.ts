@@ -216,6 +216,7 @@ async function closeTab(tab: Tab) {
   if (tab === active) saveActive();
   tabs.splice(i, 1);
   tab.el.remove();
+  reportUnsaved();
   if (tab === active) {
     active = null;
     const next = tabs[Math.min(i, tabs.length - 1)];
@@ -638,6 +639,16 @@ function setDirty(tab: Tab, dirty: boolean) {
   tab.dirty = dirty;
   tab.el.classList.toggle("dirty", dirty);
   if (tab === active) void updateTitle();
+  reportUnsaved();
+}
+
+/** Tell Rust whether any tab has unsaved edits, so an update never closes Folio over unsaved work. */
+let reportedUnsaved = false;
+function reportUnsaved() {
+  const unsaved = tabs.some((t) => t.dirty);
+  if (unsaved === reportedUnsaved) return;
+  reportedUnsaved = unsaved;
+  void invoke("set_unsaved", { unsaved });
 }
 
 let saving = false;

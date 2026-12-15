@@ -54,6 +54,19 @@
       "nsis": {
         "installerHooks": "./windows/installer-hooks.nsh"
       }
+    },
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZBRjQ5RTU1OURFQjM2RUUKUldUdU51dWRWWjcwYXRKU3BIc2lpSkdTTWtYUVJVNkpFTHVGQXZJVCtaNE9TYy9VQTRya0lpV2EK",
+      "endpoints": [
+        "https://github.com/Yoel-Feder/folio-releases/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

@@ -46,7 +46,22 @@ npm run tauri dev      # opens the app with live reload
 npm run tauri build    # makes an installer in src-tauri\target\release\bundle\
 ```
 
-**Just want the app?** Download [PDF-Reader-Setup.exe](https://github.com/Yoel-Feder/pdf-reader/releases/latest/download/PDF-Reader-Setup.exe) and run it. Every change merged into `main` is built on GitHub Actions and replaces that download, so the link always gives the newest version.
+**Just want the app?** Download [PDF-Reader-Setup.exe](https://github.com/Yoel-Feder/folio-releases/releases/latest/download/PDF-Reader-Setup.exe) and run it. Every change merged into `main` is built on GitHub Actions and published to the public [folio-releases](https://github.com/Yoel-Feder/folio-releases) repo, so the link always gives the newest version. (The old link in this private repo, `pdf-reader/releases/latest/download/PDF-Reader-Setup.exe`, keeps working too.)
+
+## Automatic updates
+
+A few seconds after Folio opens, it checks for a newer version. If there is one, it asks **Update now** or **Later**. On yes, it downloads the installer, closes, installs it and opens again with the same PDF. If any tab has unsaved changes it doesn't ask, and waits until next time.
+
+How it stays safe:
+
+- Every installer is signed with Folio's private update key, which lives only on Joel's PC and in GitHub's secret store. The matching public key is built into the app (`plugins.updater.pubkey` in `src-tauri/tauri.conf.json`), and Folio refuses to run any installer whose signature doesn't match. This check is always on in Tauri and can't be turned off.
+- The signature also covers the version number (`requireSignedVersion`), so an old installer can't be passed off as a newer one, and Folio never installs an older version than it has.
+- HTTPS only. The update check runs in Rust (`src-tauri/src/update.rs`); the web page inside Folio gets no updater permissions.
+- The code stays private. Only installers and the update feed (`latest.json`) go to the public `folio-releases` repo, through a token that can write to that one repo only. Even someone with that token couldn't sign an installer Folio would accept.
+
+How a release happens (`.github/workflows/windows-build.yml`): each build gets version `0.1.<run number>`. On a push to `main`, the `publish-update` job signs the installer, checks the signing key matches the app's public key, writes `latest.json`, and publishes release `v0.1.<n>` to folio-releases with `PDF-Reader-Setup.exe`, its `.sig`, the `.msi` and `latest.json`. Pull request builds never see the secrets.
+
+Secrets it uses: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `RELEASES_TOKEN`. Recommended: move them into the `release` environment (Settings > Environments > release, Deployment branches: only `main`), so that only builds of `main` can ever read them. **Keep a backup of the private key and its password.** Without them, installed copies can't be updated any more.
 
 ## Make it your default PDF app
 

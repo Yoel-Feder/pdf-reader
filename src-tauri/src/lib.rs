@@ -7,6 +7,7 @@ use tauri_plugin_fs::FsExt;
 
 mod recent;
 mod save;
+mod update;
 #[cfg(windows)]
 mod share;
 
@@ -258,9 +259,12 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // Used only from Rust (src/update.rs); the UI has no updater permissions.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(LaunchFile::default())
         .manage(Export::default())
         .manage(save::SaveTarget::default())
+        .manage(update::Unsaved::default())
         .setup(|app| {
             app.manage(recent::load(app.handle()));
             // First launch: e.g. a PDF double-clicked in Explorer with no window open.
@@ -268,6 +272,7 @@ pub fn run() {
             if let Some(path) = pdf_from_args(std::env::args(), &cwd).and_then(|p| allow(app.handle(), &p)) {
                 *app.state::<LaunchFile>().0.lock().unwrap() = Some(path);
             }
+            update::check_in_background(app.handle());
             Ok(())
         })
         // The frontend may only read files the user chose. Files picked in the
@@ -297,6 +302,7 @@ pub fn run() {
             recent::remember_recent,
             recent::forget_recent,
             recent::allow_recent,
+            update::set_unsaved,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
