@@ -1,4 +1,4 @@
-import { open } from "@tauri-apps/plugin-dialog";
+import { ask, open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -13,6 +13,7 @@ import { initSidebar, setSidebarDocument } from "./sidebar";
 import { initView, isReadingView, setReadingView } from "./view";
 import { ocrLines, pageHasNoText, recognizePage, renderOcrLayer, stopOcr } from "./ocr";
 import { onOcrText } from "./search";
+import { Edits, initAnnotate, renderAnnotLayer, setAnnotDocument } from "./annotate";
 import {
   allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
   type ReadingPosition,
@@ -49,6 +50,11 @@ interface Tab {
   el: HTMLElement;
   /** Set once the "this page is scanned, try OCR" hint has been shown. */
   scanHintShown?: boolean;
+  /** The file as opened; saving writes the edits into a copy of it. */
+  bytes: Uint8Array;
+  edits: Edits;
+  /** Changed since it was opened or last saved. */
+  dirty: boolean;
 }
 
 const tabStrip = $<HTMLElement>("tab-strip");
@@ -82,8 +88,12 @@ async function openPath(path: string) {
     setStatus(`Opening ${path}…`);
     // Read the file while pdf.js loads, if it hasn't yet.
     const [data] = await Promise.all([readFile(path), loadPdfjs()]);
-    const newDoc = await openDocument(data);
-    const tab: Tab = { path, name, doc: newDoc, scale: null, pos: loadPosition(path), el: makeTabEl(name, path) };
+    // pdf.js takes ownership of the bytes it gets, so give it a copy.
+    const newDoc = await openDocument(data.slice());
+    const tab: Tab = {
+      path, name, doc: newDoc, scale: null, pos: loadPosition(path), el: makeTabEl(name, path),
+      bytes: data, edits: new Edits(), dirty: false,
+    };
     tabs.push(tab);
     tabStrip.append(tab.el);
     tabStrip.hidden = false;
@@ -163,7 +173,8 @@ async function switchTo(tab: Tab) {
   tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
   setSearchDocument(doc);
   void setSidebarDocument(doc);
-  await getCurrentWindow().setTitle(`${tab.name} - ${APP_NAME}`);
+  setAnnotDocument(tab.edits);
+  await updateTitle();
   emptyState.hidden = true;
   pageInput.disabled = false;
   pageInput.max = String(doc.numPages);
@@ -183,6 +194,14 @@ async function switchTo(tab: Tab) {
 }
 
 async function closeTab(tab: Tab) {
+  if (!tabs.includes(tab)) return;
+  if (tab.dirty) {
+    if (tab !== active) await switchTo(tab);
+    const discard = await ask(`${tab.name} has changes that are not saved. Close it and lose them?`, {
+      title: APP_NAME, kind: "warning", okLabel: "Close without saving", cancelLabel: "Keep open",
+    });
+    if (!discard) return;
+  }
   const i = tabs.indexOf(tab);
   if (i < 0) return;
   if (tab === active) saveActive();
@@ -215,6 +234,7 @@ async function showNoDocument() {
   docPath = docName = "";
   setSearchDocument(null);
   void setSidebarDocument(null);
+  setAnnotDocument(null);
   setStatus("");
   await getCurrentWindow().setTitle(APP_NAME);
 }
@@ -281,6 +301,7 @@ async function renderPage(n: number) {
   }
   if (!div.isConnected) return; // zoomed or switched documents while rendering
   div.replaceChildren(canvas);
+  renderAnnotLayer(n, div, viewport);
   try {
     const ocr = ocrLines(d, n);
     const spans = ocr ? renderOcrLayer(ocr, div) : await renderTextLayer(page, viewport, div);
@@ -482,11 +503,68 @@ function toggleExportMenu(open = exportMenu.hidden) {
   exportMenuBtn.setAttribute("aria-expanded", String(open));
 }
 
+// --- saving edits ----------------------------------------------------------
+
+async function updateTitle() {
+  const t = active;
+  await getCurrentWindow().setTitle(t ? `${t.dirty ? "• " : ""}${t.name} - ${APP_NAME}` : APP_NAME);
+}
+
+function setDirty(tab: Tab, dirty: boolean) {
+  tab.dirty = dirty;
+  tab.el.classList.toggle("dirty", dirty);
+  if (tab === active) void updateTitle();
+}
+
+let saving = false;
+
+/** Write the edits into a copy of the file and save it, over the file or as a new one. */
+async function save(as: boolean) {
+  const tab = active;
+  if (!tab || saving || busy) return;
+  saving = true;
+  try {
+    let path: string | null = tab.path;
+    if (as) path = await invoke<string | null>("pick_save_pdf", { suggestedName: tab.name.replace(/\.pdf$/i, "") });
+    else await invoke("set_save_target", { path });
+    if (!path) return;
+    setStatus("Saving…");
+    const { buildPdf } = await import("./save-pdf");
+    const bytes = await buildPdf(tab.bytes, tab.edits.annots);
+    const written = await invoke<string>("write_pdf", bytes);
+    setDirty(tab, false);
+    if (as && !samePath(written, tab.path)) {
+      // Keep working on the new file; its annotations stay editable.
+      tab.path = written;
+      tab.name = written.split(/[\\/]/).pop() ?? written;
+      tab.el.title = written;
+      tab.el.querySelector(".tab-name")!.textContent = tab.name;
+      if (tab === active) {
+        docPath = written;
+        docName = tab.name.replace(/\.pdf$/i, "");
+        await updateTitle();
+      }
+      void rememberRecent(written);
+    }
+    setStatus(`Saved ${written}`);
+  } catch (err) {
+    console.error(err);
+    setStatus(`Could not save: ${err}`);
+  } finally {
+    saving = false;
+  }
+}
+
 // --- wiring -------------------------------------------------------------
 initSearch({ viewer, goTo });
 initSidebar({ viewer, goTo, currentPage, getScale: () => scale });
 initRecent((path) => void openRecent(path));
 initView();
+initAnnotate({
+  pagesEl,
+  setStatus,
+  changed: () => { if (active) setDirty(active, true); },
+});
 warmUpPdfjs();
 
 // Keep "Fit width" fitted when the window or reading view changes size.
@@ -517,6 +595,8 @@ $("export-page-png").addEventListener("click", () => { toggleExportMenu(false); 
 $("export-all-png").addEventListener("click", () => { toggleExportMenu(false); void exportAllPagesPng(); });
 document.addEventListener("click", () => toggleExportMenu(false));
 $("share-btn").addEventListener("click", () => void share());
+$("save-btn").addEventListener("click", () => void save(false));
+$("save-as-btn").addEventListener("click", () => void save(true));
 pageInput.addEventListener("change", () => goTo(Number(pageInput.value)));
 let saveTimer = 0;
 viewer.addEventListener("scroll", () => {
@@ -535,6 +615,7 @@ window.addEventListener("keydown", (e) => {
     cycleTab(e.key === "PageUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1);
     return;
   }
+  if (e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); void save(e.shiftKey); return; }
   if (e.ctrlKey && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); }
   else if (e.ctrlKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); void zoom(1); }
   else if (e.ctrlKey && e.key === "-") { e.preventDefault(); void zoom(-1); }
@@ -561,4 +642,16 @@ void getCurrentWebview().onDragDropEvent((event) => {
 void listen<string>("open-file", (event) => void openPath(event.payload)).then(async () => {
   const launchFile = await invoke<string | null>("take_launch_file");
   if (launchFile) await openPath(launchFile);
+});
+
+// Closing the window with unsaved changes: ask first.
+void getCurrentWindow().onCloseRequested(async (event) => {
+  saveActive();
+  const unsaved = tabs.filter((t) => t.dirty);
+  if (!unsaved.length) return;
+  const names = unsaved.map((t) => t.name).join(", ");
+  const quit = await ask(`Changes to ${names} are not saved. Close ${APP_NAME} and lose them?`, {
+    title: APP_NAME, kind: "warning", okLabel: "Close without saving", cancelLabel: "Keep open",
+  });
+  if (!quit) event.preventDefault();
 });

@@ -43,6 +43,7 @@
         </div>
       </span>
       <button id="fullscreen-btn" class="icon" title="Full-screen reading (F11)" aria-label="Full screen" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button id="edit-btn" class="soft" title="Edit: highlight, underline, notes and drawing (E)" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Edit</span></button>
       <span class="menu-wrap">
         <button id="export-btn" class="soft" disabled title="Save as Word or as images" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Export</span></button>
         <div id="export-menu" class="menu" role="menu" hidden>
@@ -53,6 +54,25 @@
       </span>
       <button id="share-btn" class="primary" disabled title="Share this PDF (email, Nearby Share, apps)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg><span>Share</span></button>
     </header>
+    <div id="edit-bar" class="toolbar edit-bar" role="toolbar" aria-label="Edit tools" hidden>
+      <span class="pill">
+        <button data-tool="select" class="icon" title="Select: click a highlight, note or drawing to change it (V)" aria-label="Select" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l12 7-5.5 1.5L10 18z"/></svg></button>
+        <button data-tool="highlight" title="Highlight text (H)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l-2 5h5l1-2"/><path d="M9 15l8-11 4 3-8 11z"/></svg><span>Highlight</span></button>
+        <button data-tool="underline" title="Underline text (U)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v6a5 5 0 0 0 10 0V4M5 20h14"/></svg><span>Underline</span></button>
+        <button data-tool="note" title="Sticky note: click on the page to add one (N)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M15 20v-5h5M8 9h8M8 13h5"/></svg><span>Note</span></button>
+        <button data-tool="ink" title="Draw freehand (D)" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3-4 5-9 8-9s-1 10 2 10 4-6 8-7"/></svg><span>Draw</span></button>
+      </span>
+      <span id="swatches" class="swatches" role="group" aria-label="Colour"></span>
+      <span class="pill">
+        <button id="undo-btn" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+        <button id="redo-btn" class="icon" title="Redo (Ctrl+Y)" aria-label="Redo" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+      </span>
+      <span id="edit-hint"></span>
+      <span class="spacer"></span>
+      <button id="save-as-btn" class="soft" title="Save a copy under a new name (Ctrl+Shift+S)">Save as&hellip;</button>
+      <button id="save-btn" class="primary" title="Save changes to this PDF (Ctrl+S)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg><span>Save</span></button>
+      <button id="edit-close" class="icon" title="Close the edit tools (E)" aria-label="Close edit tools"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
     <nav id="tab-strip" role="tablist" aria-label="Open documents" hidden></nav>
     <div id="workspace">
       <div id="find-bar" role="search" hidden>

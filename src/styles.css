@@ -253,3 +253,45 @@ body.drag-over #viewer { outline: 3px dashed var(--accent); outline-offset: -10p
   .toolbar button.soft, .toolbar button.primary { width: 34px; padding: 0; }
   .brand { margin-right: 4px; }
 }
+
+/* Edit tools (second toolbar) and annotations */
+.edit-bar { padding: 6px 12px; background: var(--chrome); gap: 8px; }
+.edit-bar[hidden] { display: none; }
+.edit-bar .pill button:not(.icon) { height: 30px; padding: 0 10px; }
+#edit-hint { color: var(--muted); font-size: 13px; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.swatches { display: inline-flex; gap: 4px; }
+.swatches[hidden] { display: none; }
+button.swatch, .toolbar button.swatch {
+  width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--surface);
+  background: var(--c); box-shadow: 0 0 0 1px var(--line); cursor: pointer;
+}
+button.swatch[aria-pressed="true"], .toolbar button.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.toolbar button.swatch:hover:not(:disabled), .toolbar button.swatch[aria-pressed="true"]:not(:disabled) { background: var(--c); }
+
+.annot-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: visible; }
+.annot-layer.marks { mix-blend-mode: multiply; }
+body.editing .annot { pointer-events: visiblePainted; cursor: pointer; }
+body.editing .annot .hit { pointer-events: all; }
+.annot.note { pointer-events: visiblePainted; cursor: pointer; }
+.annot.selected { filter: drop-shadow(0 0 1.5px var(--accent)) drop-shadow(0 0 1.5px var(--accent)); }
+#pages[data-tool="note"] .page, #pages[data-tool="ink"] .page { cursor: crosshair; }
+#pages[data-tool="note"] .textLayer, #pages[data-tool="ink"] .textLayer { pointer-events: none; }
+#pages[data-tool="ink"] .annot-layer.shapes { pointer-events: all; touch-action: none; }
+#pages[data-tool="ink"] .annot { pointer-events: none; }
+:root.dark-pages .annot-layer.marks { mix-blend-mode: screen; opacity: 0.5; }
+
+.annot-pop {
+  position: absolute; z-index: 5; width: 260px; padding: 8px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface); color: var(--ink); border-radius: 12px; box-shadow: var(--shadow); cursor: default;
+}
+.annot-pop textarea {
+  font: inherit; resize: vertical; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: inherit;
+}
+.annot-pop-row { display: flex; align-items: center; gap: 4px; }
+.annot-delete {
+  margin-left: auto; border: none; border-radius: 8px; padding: 4px 10px; background: var(--control);
+  cursor: pointer; font-weight: 600; color: #c0392b;
+}
+.annot-delete:hover { background: var(--hover); }
+.tab.dirty .tab-name::after { content: " (edited)"; color: var(--muted); font-weight: 400; }

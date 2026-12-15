@@ -6,6 +6,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
 
 mod recent;
+mod save;
 #[cfg(windows)]
 mod share;
 
@@ -95,7 +96,7 @@ impl ExportKind {
 struct Export(Mutex<Option<ExportTarget>>);
 
 /// Strip characters Windows does not allow in file names.
-fn safe_file_stem(name: &str) -> String {
+pub(crate) fn safe_file_stem(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| match c {
@@ -259,6 +260,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .manage(LaunchFile::default())
         .manage(Export::default())
+        .manage(save::SaveTarget::default())
         .setup(|app| {
             app.manage(recent::load(app.handle()));
             // First launch: e.g. a PDF double-clicked in Explorer with no window open.
@@ -288,6 +290,9 @@ pub fn run() {
             pick_export_folder,
             write_export,
             share_file,
+            save::set_save_target,
+            save::pick_save_pdf,
+            save::write_pdf,
             recent::recent_files,
             recent::remember_recent,
             recent::forget_recent,
