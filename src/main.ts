@@ -6,7 +6,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { loadPdfjs, openDocument, warmUpPdfjs } from "./pdf";
+import { loadPdfjs, openDocument, passwordProblem, warmUpPdfjs } from "./pdf";
+import { askPassword, askProtection } from "./protect-ui";
 import { renderTextLayer } from "./text-layer";
 import { forgetDrawnPage, initSearch, onTextLayerRendered, openFind, setSearchDocument } from "./search";
 import { APP_NAME } from "./brand";
@@ -60,6 +61,8 @@ interface Tab {
   edits: Edits;
   /** Changed since it was opened or last saved. */
   dirty: boolean;
+  /** The password it was opened with, if it needed one (memory only). */
+  password?: string;
 }
 
 const tabStrip = $<HTMLElement>("tab-strip");
@@ -97,11 +100,12 @@ async function openPath(path: string) {
     setStatus(`Opening ${path}…`);
     // Read the file while pdf.js loads, if it hasn't yet.
     const [data] = await Promise.all([readFile(path), loadPdfjs()]);
-    // pdf.js takes ownership of the bytes it gets, so give it a copy.
-    const newDoc = await openDocument(data.slice());
+    const opened = await openProtected(data, name);
+    if (!opened) return setStatus("");
+    const { doc: newDoc, password } = opened;
     const tab: Tab = {
       path, name, doc: newDoc, scale: null, pos: loadPosition(path), el: makeTabEl(name, path),
-      bytes: data, edits: new Edits(), dirty: false,
+      bytes: data, edits: new Edits(), dirty: false, password,
     };
     watchForms(tab);
     tabs.push(tab);
@@ -115,6 +119,28 @@ async function openPath(path: string) {
   } catch (err) {
     console.error(err);
     setStatus(`Could not open ${name}: ${err}`);
+  }
+}
+
+/** Open a PDF with pdf.js, asking for its password if it has one. Null if cancelled. */
+async function openProtected(data: Uint8Array, name: string): Promise<{ doc: PDFDocumentProxy; password?: string } | null> {
+  let password: string | undefined;
+  for (;;) {
+    try {
+      // pdf.js takes ownership of the bytes it gets, so give it a copy.
+      const d = await openDocument(data.slice(), password);
+      if (password !== undefined) {
+        const { rememberPassword } = await import("./save-pdf");
+        rememberPassword(password);
+      }
+      return { doc: d, password };
+    } catch (err) {
+      const problem = passwordProblem(err);
+      if (!problem) throw err;
+      const typed = await askPassword(name, problem === "wrong");
+      if (typed === null) return null;
+      password = typed;
+    }
   }
 }
 
@@ -225,6 +251,9 @@ async function closeTab(tab: Tab) {
     else await showNoDocument();
   }
   void tab.doc.loadingTask.destroy();
+  // Forget its password once no open tab needs it.
+  const pw = tab.password;
+  if (pw !== undefined && !tabs.some((t) => t.password === pw)) void import("./save-pdf").then((m) => m.forgetPassword(pw));
 }
 
 async function showNoDocument() {
@@ -541,7 +570,7 @@ async function openForExport(tab: Tab): Promise<{ doc: PDFDocumentProxy; close: 
   if (!tab.edits.annots.length && !formsChanged(tab.doc)) return { doc: tab.doc, close: () => {} };
   const { buildPdf } = await import("./save-pdf");
   const base = formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes;
-  const baked = await openDocument(await buildPdf(base, tab.edits.annots));
+  const baked = await openDocument(await buildPdf(base, tab.edits.annots), tab.password);
   return { doc: baked, close: () => void baked.loadingTask.destroy() };
 }
 
@@ -653,6 +682,46 @@ function compressCopy(level: "small" | "medium" | "high") {
   }, "Compressing");
 }
 
+// --- passwords -------------------------------------------------------------
+
+/** The active document as it would be saved now (edits and form values included). */
+async function currentBytes(tab: Tab): Promise<Uint8Array> {
+  if (!tab.edits.annots.length && !formsChanged(tab.doc)) return tab.bytes;
+  const { buildPdf } = await import("./save-pdf");
+  return buildPdf(formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes, tab.edits.annots);
+}
+
+async function protectCopy() {
+  const tab = active;
+  if (!tab || busy) return;
+  const choice = await askProtection();
+  if (!choice) return;
+  await runExclusive(async () => {
+    setStatus("Protecting…");
+    const { protectPdf } = await import("./save-pdf");
+    const bytes = await protectPdf(await currentBytes(tab), choice);
+    const path = await invoke<string | null>("pick_save_pdf", { suggestedName: `${tab.name.replace(/\.pdf$/i, "")} (protected)` });
+    if (!path) return setStatus("");
+    const written = await invoke<string>("write_pdf", bytes);
+    setStatus(`Saved a protected copy: ${written}`);
+  }, "Protecting");
+}
+
+async function unprotectCopy() {
+  const tab = active;
+  if (!tab || busy) return;
+  const perms = await tab.doc.getPermissions();
+  if (!tab.password && !perms) return setStatus(`${tab.name} has no password or restrictions.`);
+  await runExclusive(async () => {
+    const { unprotectPdf } = await import("./save-pdf");
+    const bytes = await unprotectPdf(await currentBytes(tab));
+    const path = await invoke<string | null>("pick_save_pdf", { suggestedName: `${tab.name.replace(/\.pdf$/i, "")} (no password)` });
+    if (!path) return setStatus("");
+    const written = await invoke<string>("write_pdf", bytes);
+    setStatus(`Saved a copy without the password: ${written}`);
+  }, "Removing the password");
+}
+
 $("compress-cancel").addEventListener("click", () => compressDialog.close());
 $("compress-go").addEventListener("click", () => {
   const level = compressDialog.querySelector<HTMLInputElement>("input[name=compress-level]:checked")?.value ?? "medium";
@@ -739,7 +808,7 @@ function watchForms(tab: Tab) {
 /** Show new bytes for a tab (after a page change, or undoing one), staying near `page`. */
 async function reloadTab(tab: Tab, bytes: Uint8Array, page = currentPage()) {
   const old = tab.doc;
-  tab.doc = await openDocument(bytes.slice());
+  tab.doc = await openDocument(bytes.slice(), tab.password);
   tab.bytes = bytes;
   watchForms(tab);
   if (tab === active) {
@@ -850,7 +919,7 @@ function print() {
       setStatus("Preparing to print…");
       const { buildPdf } = await import("./save-pdf");
       const base = formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes;
-      temp = await openDocument(await buildPdf(base, tab.edits.annots));
+      temp = await openDocument(await buildPdf(base, tab.edits.annots), tab.password);
       target = temp;
     }
     try {
@@ -906,6 +975,8 @@ exportMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleExpo
 $("export-word-btn").addEventListener("click", () => { toggleExportMenu(false); void exportWord(); });
 $("export-page-png").addEventListener("click", () => { toggleExportMenu(false); void exportCurrentPagePng(); });
 $("export-all-png").addEventListener("click", () => { toggleExportMenu(false); void exportAllPagesPng(); });
+$("export-protect").addEventListener("click", () => { toggleExportMenu(false); void protectCopy(); });
+$("export-unprotect").addEventListener("click", () => { toggleExportMenu(false); void unprotectCopy(); });
 $("export-compress").addEventListener("click", () => { toggleExportMenu(false); if (active) compressDialog.showModal(); });
 document.addEventListener("click", () => toggleExportMenu(false));
 $("share-btn").addEventListener("click", () => void share());

@@ -37,7 +37,14 @@ export function warmUpPdfjs() {
   else setTimeout(start, 200);
 }
 
-export async function openDocument(data: Uint8Array) {
+export async function openDocument(data: Uint8Array, password?: string) {
   const [pdfjs, w] = await Promise.all([loadPdfjs(), getWorker()]);
-  return pdfjs.getDocument({ data, worker: w }).promise;
+  return pdfjs.getDocument({ data, worker: w, password }).promise;
+}
+
+/** Why pdf.js refused a document: it needs a password, or the one given was wrong. */
+export function passwordProblem(err: unknown): "need" | "wrong" | null {
+  const e = err as { name?: string; code?: number } | null;
+  if (e?.name !== "PasswordException") return null;
+  return e.code === 2 ? "wrong" : "need";
 }

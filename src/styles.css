@@ -321,12 +321,12 @@ body.editing .annot.image { cursor: move; }
 .annot.textedit text { pointer-events: none; }
 #pages[data-tool="text"] .textLayer, #pages[data-tool="sign"] .textLayer { pointer-events: none; }
 
-#sign-dialog, #create-dialog, #compress-dialog {
+#sign-dialog, #create-dialog, #compress-dialog, #password-dialog, #protect-dialog {
   width: min(560px, 92vw); padding: 18px; border: none; border-radius: 16px; box-shadow: var(--shadow);
   background: var(--surface); color: var(--ink);
 }
-#sign-dialog::backdrop, #create-dialog::backdrop, #compress-dialog::backdrop { background: rgba(20, 16, 24, 0.35); }
-#sign-dialog h2, #create-dialog h2, #compress-dialog h2 { margin: 0 0 12px; font-size: 17px; }
+#sign-dialog::backdrop, #create-dialog::backdrop, #compress-dialog::backdrop, #password-dialog::backdrop, #protect-dialog::backdrop { background: rgba(20, 16, 24, 0.35); }
+#sign-dialog h2, #create-dialog h2, #compress-dialog h2, #password-dialog h2, #protect-dialog h2 { margin: 0 0 12px; font-size: 17px; }
 .sign-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
 .sign-tabs button {
   border: none; border-radius: 8px; padding: 6px 14px; background: transparent; cursor: pointer; font-weight: 600; color: var(--muted);
@@ -395,3 +395,15 @@ body.editing .thumb { cursor: grab; }
 .compress-levels label { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--control); cursor: pointer; }
 .compress-levels label:has(input:checked) { background: var(--accent-soft); }
 .compress-levels span { color: var(--muted); font-size: 13px; }
+
+/* Passwords */
+#password-dialog { width: min(420px, 92vw); }
+#password-input, .field input {
+  display: block; width: 100%; box-sizing: border-box; height: 38px; margin-top: 4px; padding: 0 10px; font: inherit;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink);
+}
+.field { display: block; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+.field-title { margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
+.check { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 14px; }
+.form-error { margin: 8px 0 0; color: #c62828; font-size: 13px; }
+.form-error[hidden] { display: none; }
