@@ -11,7 +11,7 @@ async function sample(size = 3000) {
   const ref = pdf.context.register(img);
   const name = page.node.newXObject("Im", ref);
   const content = pdf.context.flateStream(`q 500 0 0 10 50 500 cm /${name.decodeText()} Do Q`);
-  page.node.set(PDFName.of("Contents"), pdf.context.register(content));
+  page.node.set(PDFName.of("Contents"), pdf.context.obj([pdf.context.register(content)]));
   page.drawText("Keep this text", { x: 50, y: 700, size: 12, font: await pdf.embedFont(StandardFonts.Helvetica) });
   pdf.context.register(pdf.context.flateStream(new Uint8Array(50000).map((_, i) => i * 7)));
   return pdf.save();
