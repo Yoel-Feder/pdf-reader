@@ -838,6 +838,7 @@ initAnnotate({
   changed: () => { if (active) setDirty(active, true); },
   docBytes: () => active!.bytes,
   restoreDocument: (bytes) => reloadTab(active!, bytes),
+  getPage: (n) => (doc ? doc.getPage(n) : null),
 });
 warmUpPdfjs();
 

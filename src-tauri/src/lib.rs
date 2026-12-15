@@ -5,6 +5,7 @@ use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WebviewEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
 
+mod fonts;
 mod recent;
 mod save;
 mod update;
@@ -303,6 +304,7 @@ pub fn run() {
             recent::forget_recent,
             recent::allow_recent,
             update::set_unsaved,
+            fonts::system_font,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

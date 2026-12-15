@@ -313,8 +313,12 @@ body.editing .annot.image { cursor: move; }
 .annot-edit:hover { background: var(--hover); }
 .annotationLayer { z-index: 3; }
 .annotationLayer .textAnnotation img { opacity: 0; }
-#pages:is([data-tool="note"], [data-tool="ink"], [data-tool="text"], [data-tool="sign"]) .annotationLayer * { pointer-events: none !important; }
+#pages:is([data-tool="note"], [data-tool="ink"], [data-tool="text"], [data-tool="sign"], [data-tool="edittext"]) .annotationLayer * { pointer-events: none !important; }
 #pages[data-tool="text"] .page, #pages[data-tool="sign"] .page { cursor: crosshair; }
+#pages[data-tool="edittext"] .page { cursor: text; }
+#pages[data-tool="edittext"] .textLayer { pointer-events: none; }
+.text-edit.line-edit { padding: 0; border: none; border-radius: 0; outline: 1.5px dashed var(--accent); outline-offset: 2px; box-shadow: none; resize: none; overflow: hidden; white-space: pre; }
+.annot.textedit text { pointer-events: none; }
 #pages[data-tool="text"] .textLayer, #pages[data-tool="sign"] .textLayer { pointer-events: none; }
 
 #sign-dialog {

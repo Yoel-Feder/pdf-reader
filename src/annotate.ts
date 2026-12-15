@@ -1,6 +1,7 @@
-import type { PageViewport } from "pdfjs-dist";
+import type { PageViewport, PDFPageProxy } from "pdfjs-dist";
 import { mergeLines, type Box } from "./merge-lines";
 import { askSignature, renderText, type InkImage } from "./sign";
+import { coverBox, findRun, matchFont, pageText, removeBox, runFont, sampleColors } from "./text-edit";
 
 export { mergeLines };
 
@@ -16,12 +17,12 @@ export { mergeLines };
 
 export type Pt = [number, number];
 export type Rgb = [number, number, number];
-export type Tool = "select" | "highlight" | "underline" | "note" | "ink" | "text" | "sign";
+export type Tool = "select" | "highlight" | "underline" | "note" | "ink" | "text" | "sign" | "edittext";
 
 export interface Annot {
   id: number;
   page: number; // 1-based
-  kind: "highlight" | "underline" | "note" | "ink" | "image";
+  kind: "highlight" | "underline" | "note" | "ink" | "image" | "textedit";
   color: Rgb;
   /** highlight/underline: one quad per line, corners as seen on screen: upper-left, upper-right, lower-left, lower-right. */
   quads?: Pt[][];
@@ -41,6 +42,26 @@ export interface Annot {
   typed?: { text: string; size: number };
   /** image: a signature (flattened into the page when saved). */
   signature?: boolean;
+  /** textedit: a line of the PDF's own text, changed. */
+  edit?: TextEdit;
+}
+
+/** A changed line of the PDF's text (all in PDF user space). */
+export interface TextEdit {
+  text: string;
+  original: string;
+  /** Where the line starts and ends, and its baseline. */
+  x: number;
+  right: number;
+  baseline: number;
+  size: number;
+  font: { family: string; bold: boolean; italic: boolean };
+  rtl: boolean;
+  /** Letters whose middle is in here are taken out of the page: x0, y0, x1, y1. */
+  remove: [number, number, number, number];
+  /** Painted with the background colour while editing, or where letters can't be taken out. */
+  cover: [number, number, number, number];
+  bg: Rgb;
 }
 
 /** A state to go back to: the annotations, and the file itself if pages were changed. */
@@ -150,6 +171,8 @@ interface Host {
   /** The open file's current bytes, and a way to go back to earlier ones (undoing page changes). */
   docBytes(): Uint8Array;
   restoreDocument(bytes: Uint8Array): Promise<void>;
+  /** The open document's page n, for reading its text. */
+  getPage(n: number): Promise<PDFPageProxy> | null;
 }
 
 export const PALETTE: { name: string; rgb: Rgb }[] = [
@@ -160,7 +183,7 @@ export const PALETTE: { name: string; rgb: Rgb }[] = [
   { name: "Red", rgb: [0.9, 0.18, 0.15] },
   { name: "Black", rgb: [0.1, 0.1, 0.12] },
 ];
-const DEFAULT_COLOR: Record<Exclude<Tool, "select">, number> = { highlight: 0, underline: 4, note: 0, ink: 4, text: 5, sign: 5 };
+const DEFAULT_COLOR: Record<Exclude<Tool, "select">, number> = { highlight: 0, underline: 4, note: 0, ink: 4, text: 5, sign: 5, edittext: 5 };
 const TEXT_FONT = `"Segoe UI", Arial, sans-serif`;
 const TEXT_SIZE = 11; // points
 const TEXT_RES = 4; // pixels per point in the saved image of typed text
@@ -176,6 +199,7 @@ const HINTS: Record<Tool, string> = {
   ink: "Draw on the page with the mouse or a pen.",
   text: "Click on the page to type, for example to fill in a form without fields.",
   sign: "Click on the page where the signature goes.",
+  edittext: "Click a line of the PDF's text to change it. Enter to finish, Esc to cancel.",
 };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -230,6 +254,7 @@ export function initAnnotate(h: Host) {
     const id = (e.target as Element).closest?.<SVGGElement>("[data-annot]")?.dataset.annot;
     const a = editing ? edits?.annots.find((x) => String(x.id) === id) : undefined;
     if (a?.typed) editTypedText(a);
+    else if (a?.kind === "textedit") void editLine(a.page, null, a);
   });
   document.addEventListener("pointerdown", (e) => {
     if (pop && !pop.contains(e.target as Node) && !(e.target as Element).closest?.("[data-annot]")) {
@@ -278,7 +303,7 @@ async function setTool(t: Tool) {
 
 function updateBar() {
   hintEl.textContent = HINTS[tool];
-  const current = tool === "select" || tool === "sign" ? -1 : colorIndex[tool];
+  const current = tool === "select" || tool === "sign" || tool === "edittext" ? -1 : colorIndex[tool];
   swatchesEl.hidden = current < 0;
   [...swatchesEl.children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === current)));
   undoBtn.disabled = !edits?.canUndo;
@@ -286,7 +311,7 @@ function updateBar() {
 }
 
 function currentColor(): Rgb {
-  return PALETTE[tool === "select" || tool === "sign" ? 0 : colorIndex[tool]].rgb;
+  return PALETTE[tool === "select" || tool === "sign" || tool === "edittext" ? 0 : colorIndex[tool]].rgb;
 }
 
 function changed(pages: Iterable<number>) {
@@ -402,6 +427,21 @@ function drawAnnot(g: SVGGElement, a: Annot, vp: PageViewport) {
     } else {
       g.append(el("rect", { x: r.x, y: r.y, width: r.w, height: r.h, class: "hit", fill: "transparent" }));
     }
+  } else if (a.kind === "textedit" && a.edit) {
+    // The changed line: the old one painted over, the new text on top.
+    const e = a.edit;
+    const [x0, y0, x1, y1] = e.cover;
+    const corners = ([[x0, y1], [x1, y1], [x1, y0], [x0, y0]] as Pt[]).map((p) => toView(vp, p));
+    g.append(el("polygon", { points: pts(corners), fill: css(e.bg), class: "hit" }));
+    const [ax, ay] = toView(vp, [e.rtl ? e.right : e.x, e.baseline]);
+    const t = el("text", {
+      x: ax, y: ay, fill: css(a.color), "font-size": e.size * vp.scale, "font-family": `"${e.font.family}", sans-serif`,
+      "font-weight": e.font.bold ? 700 : 400, "font-style": e.font.italic ? "italic" : "normal", direction: e.rtl ? "rtl" : "ltr",
+    });
+    if (vp.rotation % 360) t.setAttribute("transform", `rotate(${vp.rotation} ${ax} ${ay})`);
+    t.style.whiteSpace = "pre";
+    t.textContent = e.text;
+    g.append(t);
   } else if (a.kind === "note" && a.at) {
     const [x, y] = toView(vp, a.at);
     const s = NOTE_SIZE * vp.scale;
@@ -497,11 +537,12 @@ function onPagePointerDown(e: PointerEvent) {
     const id = Number(hit.dataset.annot);
     const a = edits.annots.find((x) => x.id === id);
     if (a?.kind === "image") dragImage(e, a, target.classList.contains("handle"));
+    else if (a?.kind === "textedit" && tool === "edittext") void editLine(a.page, null, a);
     else select(id);
     return;
   }
   const div = target.closest?.<HTMLElement>(".page");
-  if (!div || !["note", "ink", "text", "sign"].includes(tool)) return;
+  if (!div || !["note", "ink", "text", "sign", "edittext"].includes(tool)) return;
   if (target.closest(".annotationLayer section, .text-edit")) return; // a form field
   const n = Number(div.dataset.page);
   const vp = viewports.get(n);
@@ -514,6 +555,11 @@ function onPagePointerDown(e: PointerEvent) {
   if (tool === "text") {
     const [x, y] = local(e);
     editText(n, div, vp, x, y - TEXT_SIZE * vp.scale * 0.7, null);
+    return;
+  }
+  if (tool === "edittext") {
+    const [x, y] = local(e);
+    void editLine(n, vp.convertToPdfPoint(x, y) as Pt, null);
     return;
   }
   if (tool === "sign") {
@@ -628,6 +674,134 @@ function editText(n: number, div: HTMLElement, vp: PageViewport, x: number, y: n
   div.append(box);
   fit();
   setTimeout(() => box.focus(), 0);
+}
+
+/** Change a line of the PDF's own text: at a point (PDF space) or an earlier change. */
+let lineEditing = false;
+async function editLine(n: number, at: Pt | null, existing: Annot | null) {
+  if (!edits || lineEditing) return;
+  lineEditing = true;
+  try {
+    await openLineEditor(n, at, existing);
+  } catch (err) {
+    lineEditing = false;
+    console.error(err);
+    host.setStatus(`Could not edit that text: ${err}`);
+  }
+}
+
+async function openLineEditor(n: number, at: Pt | null, existing: Annot | null) {
+  closePopover();
+  const div = pageDiv(n);
+  const vp = viewports.get(n);
+  const list = edits;
+  if (!div || !vp || !list) { lineEditing = false; return; }
+  let e: TextEdit;
+  let color: Rgb;
+  if (existing?.edit) {
+    e = existing.edit;
+    color = existing.color;
+  } else {
+    const page = await host.getPage(n);
+    if (!page || !at) { lineEditing = false; return; }
+    const { items, styles } = await pageText(page);
+    const run = findRun(items, at[0], at[1], styles);
+    if (!run?.text) {
+      lineEditing = false;
+      host.setStatus("There's no text there to edit. Scanned pages need \"Recognize text\" first, and then the Text tool can type over them.");
+      return;
+    }
+    // A line changed before: edit that change.
+    const box = removeBox(run);
+    const before = list.annots.find((a) => a.kind === "textedit" && a.page === n && a.edit && overlap(a.edit.remove, box));
+    if (before) return openLineEditor(n, null, before);
+    host.setStatus("Matching the font…");
+    const facts = await runFont(host.docBytes(), n - 1, run).catch(() => null);
+    const cover = coverBox(run);
+    // Sample the colours from the page as drawn now (it may have been redrawn meanwhile).
+    const now = pageDiv(n), nowVp = viewports.get(n);
+    const canvas = now?.querySelector("canvas");
+    const colors = canvas && nowVp ? sampleColors(canvas, screenRect(nowVp, cover), now!.clientWidth) : { text: [0, 0, 0] as Rgb, bg: [1, 1, 1] as Rgb };
+    e = {
+      text: run.text, original: run.text, x: run.x0, right: run.x1, baseline: run.baseline, size: run.size,
+      font: matchFont(facts, run.generic), rtl: run.rtl, remove: box, cover, bg: colors.bg,
+    };
+    color = colors.text;
+    host.setStatus(`${e.font.family}${e.font.bold ? " Bold" : ""}${e.font.italic ? " Italic" : ""}, ${Math.round(e.size * 10) / 10} pt. Enter to finish, Esc to cancel.`);
+  }
+  // The page may have been redrawn (zoom, resize) while the font was looked up.
+  const pageEl = pageDiv(n);
+  const view = viewports.get(n);
+  if (edits !== list || !pageEl || !view) { lineEditing = false; return; }
+  openInput(n, pageEl, view, list, e, color, existing);
+}
+
+function openInput(n: number, div: HTMLElement, vp: PageViewport, list: Edits, e: TextEdit, color: Rgb, existing: Annot | null) {
+
+  const sizePx = e.size * vp.scale;
+  const font = `${e.font.italic ? "italic " : ""}${e.font.bold ? 700 : 400} ${sizePx}px "${e.font.family}", sans-serif`;
+  const [x0, y0, x1, y1] = e.cover;
+  const minW = (x1 - x0) * vp.scale, h = (y1 - y0) * vp.scale;
+  const input = document.createElement("input");
+  input.className = "text-edit line-edit";
+  input.value = e.text;
+  input.dir = e.rtl ? "rtl" : "ltr";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", "Edit this line of text");
+  Object.assign(input.style, { font, color: css(color), background: css(e.bg), height: `${h}px`, lineHeight: `${h}px`, transform: `rotate(${vp.rotation}deg)`, transformOrigin: "0 0" });
+  const measure = document.createElement("canvas").getContext("2d")!;
+  measure.font = font;
+  const fit = () => {
+    const w = Math.max(minW, measure.measureText(input.value).width + sizePx * 0.6);
+    // Grow to the right, or to the left for right-to-left text.
+    const [left, top] = vp.convertToViewportPoint(e.rtl ? x1 - w / vp.scale : x0, y1);
+    Object.assign(input.style, { width: `${w}px`, left: `${left}px`, top: `${top}px` });
+  };
+  let done = false;
+  const finish = (keep: boolean) => {
+    if (done) return;
+    done = true;
+    lineEditing = false;
+    input.remove();
+    if (!keep || edits !== list) return;
+    const text = input.value.replace(/\s+$/, "");
+    if (existing?.edit) {
+      if (text === existing.edit.text) return;
+      if (text === existing.edit.original) list.remove(existing.id);
+      else {
+        list.checkpoint();
+        existing.edit = { ...existing.edit, text };
+      }
+    } else {
+      if (text === e.text) return;
+      list.add({ page: n, kind: "textedit", color, edit: { ...e, text } });
+    }
+    changed([n]);
+    host.setStatus("Text changed. Save to keep it; Ctrl+Z undoes it.");
+  };
+  input.addEventListener("input", fit);
+  input.addEventListener("blur", () => finish(true));
+  input.addEventListener("keydown", (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+    else if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+  });
+  input.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  div.append(input);
+  fit();
+  setTimeout(() => {
+    input.focus();
+    input.select();
+  }, 0);
+}
+
+const overlap = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** A PDF-space box (x0, y0, x1, y1) on screen, in page pixels. */
+function screenRect(vp: PageViewport, [x0, y0, x1, y1]: number[]) {
+  const pts = [vp.convertToViewportPoint(x0, y0), vp.convertToViewportPoint(x1, y1)];
+  const left = Math.min(pts[0][0], pts[1][0]), top = Math.min(pts[0][1], pts[1][1]);
+  return { left, top, width: Math.abs(pts[0][0] - pts[1][0]), height: Math.abs(pts[0][1] - pts[1][1]) };
 }
 
 /** Move an image (signature or typed text), or resize it by its corner handle. */
@@ -758,6 +932,17 @@ function openPopover(a: Annot, focusText: boolean) {
       row.prepend(note);
     }
     pop.append(row);
+  } else if (a.kind === "textedit") {
+    text.remove();
+    for (const s of row.querySelectorAll(".swatch")) s.remove();
+    del.textContent = "Restore original";
+    del.title = "Put the original text back (Del)";
+    const edit = document.createElement("button");
+    edit.className = "annot-edit";
+    edit.textContent = "Edit text";
+    edit.addEventListener("click", () => void editLine(a.page, null, a));
+    row.prepend(edit);
+    pop.append(row);
   } else pop.append(text, row);
   pop.addEventListener("keydown", (e) => {
     e.stopPropagation(); // typing in the note must not trigger shortcuts
@@ -803,6 +988,6 @@ function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   if (key === "e") { setEditing(!editing); return; }
   if (!editing) return;
-  const t = ({ v: "select", h: "highlight", u: "underline", n: "note", d: "ink", t: "text", s: "sign" } as const)[key];
+  const t = ({ v: "select", h: "highlight", u: "underline", n: "note", d: "ink", t: "text", s: "sign", x: "edittext" } as const)[key];
   if (t) void setTool(t);
 }

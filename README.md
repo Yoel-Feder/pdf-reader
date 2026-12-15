@@ -26,6 +26,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Fill in PDF forms; add text anywhere (`T`); draw or type a signature and place it (`S`) | ✅ Done |
 | Print (`Ctrl+P`), with unsaved edits and filled-in forms | ✅ Done |
 | Page tools (Edit > Pages): rotate, delete, move pages (or drag thumbnails), add another PDF's pages; all undoable | ✅ Done |
+| Edit the PDF's own text (Edit > Edit text, `X`): click a line, retype it; the old words are removed from the page and the new ones written as real text in the matching Windows font (Hebrew too) | ✅ Done |
 
 **Not yet:** changing the existing text of a PDF.
 
@@ -99,6 +100,9 @@ src/forms.ts          Fillable form fields and note pop-ups (pdf.js annotation l
 src/sign.ts           Signature dialog (draw or type), text to image
 src/print.ts          Printing (pages drawn at 150 DPI, Windows print dialog)
 src/save-pdf.ts       Writes the edits into the PDF with pdf-lib (loaded only when saving)
+src/text-edit.ts      Edit text: finds the clicked line, its font and colours
+src/text-removal.ts   Takes letters out of a page's content (Edit text, redaction)
+src/text-edit-pdf.ts  Writes changed text into the PDF (Windows fonts via src-tauri/src/fonts.rs)
 scripts/              copy-ocr-assets.mjs: copies the OCR engine and English data into public/ocr/
 src/styles.css        Styles (light and dark themes)
 src-tauri/            Native Windows side (Rust): window, file dialogs, file reading

@@ -3,6 +3,14 @@ import {
   popGraphicsState, pushGraphicsState, type PDFRef,
 } from "@cantoo/pdf-lib";
 import type { Annot, Pt, Rgb } from "./annotate";
+import { applyTextEdits, type FontLoader } from "./text-edit-pdf";
+
+/** A Windows font file, read by the app from the Windows Fonts folder (see fonts.rs). */
+const windowsFont: FontLoader = async (file) => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const data = await invoke<ArrayBuffer>("system_font", { file });
+  return new Uint8Array(data);
+};
 
 /** A PDF dictionary written as a plain object (what pdf-lib's context.obj takes). */
 type Dict = NonNullable<Parameters<PDFDocument["context"]["flateStream"]>[1]>;
@@ -28,8 +36,10 @@ export async function loadForEditing(bytes: Uint8Array): Promise<PDFDocument> {
 }
 
 /** Add the annotations to the PDF in `bytes` and return the new file. */
-export async function buildPdf(bytes: Uint8Array, annots: Annot[]): Promise<Uint8Array> {
+export async function buildPdf(bytes: Uint8Array, annots: Annot[], fonts: FontLoader = windowsFont): Promise<Uint8Array> {
   const pdf = await loadForEditing(bytes);
+  // Changed text first: it rewrites the page content that the rest draws on top of.
+  await applyTextEdits(pdf, annots, fonts);
   addAnnotations(pdf, annots);
   await drawImages(pdf, annots);
   return pdf.save({ useObjectStreams: true });
