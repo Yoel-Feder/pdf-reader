@@ -624,6 +624,42 @@ async function share() {
   }
 }
 
+// --- smaller copy (compress) -----------------------------------------------
+
+const compressDialog = $<HTMLDialogElement>("compress-dialog");
+const megabytes = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
+
+function compressCopy(level: "small" | "medium" | "high") {
+  return runExclusive(async () => {
+    const tab = active;
+    if (!tab) return;
+    setStatus("Making a smaller copy…");
+    let base = tab.bytes;
+    if (tab.edits.annots.length || formsChanged(tab.doc)) {
+      const { buildPdf } = await import("./save-pdf");
+      base = await buildPdf(formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes, tab.edits.annots);
+    }
+    const { compressPdf, browserEncoder } = await import("./compress");
+    const { bytes } = await compressPdf(base, level, browserEncoder, (n, total) => setStatus(`Compressing pictures: ${n} of ${total}…`));
+    if (bytes.length >= base.length * 0.97) {
+      setStatus(`${tab.name} is already about as small as it can get (${megabytes(base.length)}).`);
+      return;
+    }
+    const path = await invoke<string | null>("pick_save_pdf", { suggestedName: `${tab.name.replace(/\.pdf$/i, "")} (smaller)` });
+    if (!path) return setStatus("");
+    const written = await invoke<string>("write_pdf", bytes);
+    const pct = Math.round((1 - bytes.length / base.length) * 100);
+    setStatus(`Saved ${written}: ${megabytes(base.length)} → ${megabytes(bytes.length)} (${pct}% smaller).`);
+  }, "Compressing");
+}
+
+$("compress-cancel").addEventListener("click", () => compressDialog.close());
+$("compress-go").addEventListener("click", () => {
+  const level = compressDialog.querySelector<HTMLInputElement>("input[name=compress-level]:checked")?.value ?? "medium";
+  compressDialog.close();
+  void compressCopy(level as "small" | "medium" | "high");
+});
+
 function toggleExportMenu(open = exportMenu.hidden) {
   exportMenu.hidden = !open;
   exportMenuBtn.setAttribute("aria-expanded", String(open));
@@ -870,6 +906,7 @@ exportMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleExpo
 $("export-word-btn").addEventListener("click", () => { toggleExportMenu(false); void exportWord(); });
 $("export-page-png").addEventListener("click", () => { toggleExportMenu(false); void exportCurrentPagePng(); });
 $("export-all-png").addEventListener("click", () => { toggleExportMenu(false); void exportAllPagesPng(); });
+$("export-compress").addEventListener("click", () => { toggleExportMenu(false); if (active) compressDialog.showModal(); });
 document.addEventListener("click", () => toggleExportMenu(false));
 $("share-btn").addEventListener("click", () => void share());
 $("print-btn").addEventListener("click", () => void print());
