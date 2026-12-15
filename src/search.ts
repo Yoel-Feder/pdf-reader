@@ -41,8 +41,11 @@ let pageTexts: Promise<PageText>[] = [];
 let matches: Match[] = [];
 let current = -1;
 let query = "";
+/** Stop after this many hits so a one-letter search of a long book stays bounded. */
+const MAX_MATCHES = 2000;
 let searchRun = 0;
 let searching = false;
+let capped = false;
 let debounce = 0;
 /** Text-layer spans of each drawn page, by page number. */
 const textDivs = new Map<number, HTMLElement[]>();
@@ -123,9 +126,16 @@ export function onTextLayerRendered(page: number, divs: HTMLElement[]) {
   if (matches.length) paintHighlights();
 }
 
+/** The page scrolled away and its text nodes are gone, so highlights must drop them. */
+export function forgetDrawnPage(page: number) {
+  if (!textDivs.delete(page)) return;
+  if (matches.length) void paintHighlights();
+}
+
 function clearResults() {
   searchRun++;
   searching = false;
+  capped = false;
   matches = [];
   current = -1;
   query = "";
@@ -134,10 +144,11 @@ function clearResults() {
 }
 
 function updateCount() {
+  const extra = capped ? "+" : "";
   if (!query) countEl.textContent = "";
   else if (!matches.length) countEl.textContent = searching ? "Searching…" : "No matches";
-  else if (current < 0) countEl.textContent = `${matches.length} match${matches.length === 1 ? "" : "es"}${searching ? "…" : ""}`;
-  else countEl.textContent = `${current + 1} of ${matches.length}${searching ? "…" : ""}`;
+  else if (current < 0) countEl.textContent = `${matches.length}${extra} match${matches.length === 1 ? "" : "es"}${searching ? "…" : ""}`;
+  else countEl.textContent = `${current + 1} of ${matches.length}${extra}${searching ? "…" : ""}`;
   input.classList.toggle("not-found", !!query && !searching && !matches.length);
 }
 
@@ -191,6 +202,7 @@ async function runSearch() {
   const run = ++searchRun;
   query = normalizeQuery(input.value);
   searching = false;
+  capped = false;
   matches = [];
   current = -1;
   paintHighlights();
@@ -205,6 +217,10 @@ async function runSearch() {
     if (run !== searchRun) return;
     for (let i = pt.text.indexOf(query); i >= 0; i = pt.text.indexOf(query, i + 1)) {
       matches.push({ page: n, start: i, end: i + query.length });
+      if (matches.length >= MAX_MATCHES) {
+        capped = true;
+        break;
+      }
     }
     // Jump to the first match at or after the page being read, as soon as it's found.
     if (!jumped && n >= startPage && matches.length) {
@@ -212,6 +228,7 @@ async function runSearch() {
       const first = matches.findIndex((m) => m.page >= startPage);
       await select(first >= 0 ? first : 0);
     }
+    if (capped) break;
     if (n % 10 === 0) updateCount();
   }
   searching = false;

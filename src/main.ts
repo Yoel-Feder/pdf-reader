@@ -8,7 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { loadPdfjs, openDocument, warmUpPdfjs } from "./pdf";
 import { renderTextLayer } from "./text-layer";
-import { initSearch, onTextLayerRendered, openFind, setSearchDocument } from "./search";
+import { forgetDrawnPage, initSearch, onTextLayerRendered, openFind, setSearchDocument } from "./search";
 import { APP_NAME } from "./brand";
 import { initSidebar, setSidebarDocument } from "./sidebar";
 import { initView, isReadingView, setReadingView } from "./view";
@@ -73,6 +73,10 @@ let scale = 1;
 let fitMode = true;
 let observer: IntersectionObserver | null = null;
 const rendered = new Map<number, number>(); // page number -> scale it was rendered at
+/** Bumped on every layout so a render started for a previous zoom or tab is ignored. */
+let layoutGen = 0;
+let paintSeq = 0;
+const inflight = new Map<number, { gen: number; scale: number; token: number }>();
 
 function setStatus(text: string) {
   statusEl.textContent = text;
@@ -222,6 +226,8 @@ async function closeTab(tab: Tab) {
 }
 
 async function showNoDocument() {
+  layoutGen++;
+  inflight.clear();
   if (ocrRun) ocrRun.cancelled = true;
   void stopOcr();
   if (isReadingView()) void setReadingView(false);
@@ -253,50 +259,91 @@ function cycleTab(dir: 1 | -1) {
 /** Lay out placeholder boxes for every page, then render the visible ones lazily. */
 async function layoutPages() {
   if (!doc) return;
+  const gen = ++layoutGen;
+  const d = doc;
+  const s = scale;
   observer?.disconnect();
+  observer = null;
   rendered.clear();
+  inflight.clear();
   pagesEl.replaceChildren();
-  zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+  zoomLabel.textContent = `${Math.round(s * 100)}%`;
 
-  observer = new IntersectionObserver(
+  // Use page 1's size for all placeholders; real sizes are applied when each page renders.
+  const first = (await d.getPage(1)).getViewport({ scale: s });
+  if (gen !== layoutGen || doc !== d) return;
+
+  const obs = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
-        if (e.isIntersecting) void renderPage(Number((e.target as HTMLElement).dataset.page));
+        const el = e.target as HTMLElement;
+        if (e.isIntersecting) void renderPage(Number(el.dataset.page));
+        else releasePage(el);
       }
     },
     { root: viewer, rootMargin: "400px 0px" },
   );
-
-  // Use page 1's size for all placeholders; real sizes are applied when each page renders.
-  const first = (await doc.getPage(1)).getViewport({ scale });
-  for (let n = 1; n <= doc.numPages; n++) {
+  const frag = document.createDocumentFragment();
+  const divs: HTMLDivElement[] = [];
+  for (let n = 1; n <= d.numPages; n++) {
     const div = document.createElement("div");
     div.className = "page";
     div.dataset.page = String(n);
     div.style.width = `${first.width}px`;
     div.style.height = `${first.height}px`;
-    pagesEl.appendChild(div);
-    observer.observe(div);
+    frag.append(div);
+    divs.push(div);
   }
+  if (gen !== layoutGen || doc !== d) return;
+  observer = obs;
+  pagesEl.append(frag);
+  for (const div of divs) obs.observe(div);
+}
+
+/** Drop a page's bitmap and text once it scrolls well out of view. The placeholder keeps its size. */
+function releasePage(div: HTMLElement) {
+  const n = Number(div.dataset.page);
+  if (!Number.isFinite(n)) return;
+  if (div.querySelector(".text-edit, .annot-pop")) return;
+  const activeEl = document.activeElement;
+  if (activeEl && activeEl !== document.body && div.contains(activeEl)) return;
+  if (!div.querySelector("canvas") && !rendered.has(n) && !inflight.has(n)) return;
+  inflight.delete(n);
+  rendered.delete(n);
+  forgetDrawnPage(n);
+  for (const canvas of div.querySelectorAll("canvas")) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  div.replaceChildren();
 }
 
 async function renderPage(n: number) {
-  if (!doc || rendered.get(n) === scale) return;
-  rendered.set(n, scale);
+  const gen = layoutGen;
   const d = doc;
-  const page = await d.getPage(n);
-  const viewport = page.getViewport({ scale });
-  const dpr = window.devicePixelRatio || 1;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.floor(viewport.width * dpr);
-  canvas.height = Math.floor(viewport.height * dpr);
-  const div = pagesEl.querySelector<HTMLDivElement>(`[data-page="${n}"]`);
-  if (!div) return;
-  div.style.width = `${viewport.width}px`;
-  div.style.height = `${viewport.height}px`;
-  const { AnnotationMode } = await loadPdfjs();
-  const annotationCanvasMap = new Map<string, HTMLCanvasElement>();
+  const s = scale;
+  if (!d || rendered.get(n) === s) return;
+  const pending = inflight.get(n);
+  if (pending && pending.gen === gen && pending.scale === s) return;
+  const token = ++paintSeq;
+  inflight.set(n, { gen, scale: s, token });
+  const still = () => inflight.get(n)?.token === token && layoutGen === gen;
+  let canvas: HTMLCanvasElement | null = null;
   try {
+    const page = await d.getPage(n);
+    if (!still()) return;
+    const viewport = page.getViewport({ scale: s });
+    const dpr = window.devicePixelRatio || 1;
+    canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width * dpr);
+    canvas.height = Math.floor(viewport.height * dpr);
+    const div = pagesEl.querySelector<HTMLDivElement>(`[data-page="${n}"]`);
+    if (!div || !still()) return;
+    div.style.width = `${viewport.width}px`;
+    div.style.height = `${viewport.height}px`;
+    const { AnnotationMode } = await loadPdfjs();
+    if (!still()) return;
+    const annotationCanvasMap = new Map<string, HTMLCanvasElement>();
     await page.render({
       canvas,
       canvasContext: canvas.getContext("2d")!,
@@ -306,24 +353,34 @@ async function renderPage(n: number) {
       annotationMode: AnnotationMode.ENABLE_FORMS,
       annotationCanvasMap,
     }).promise;
+    if (!still() || !div.isConnected) return;
+    div.replaceChildren(canvas);
+    canvas = null; // the page owns this bitmap now
+    renderAnnotLayer(n, div, viewport);
+    try {
+      const ocr = ocrLines(d, n);
+      const spans = ocr ? renderOcrLayer(ocr, div) : await renderTextLayer(page, viewport, div, still);
+      if (!still()) return;
+      onTextLayerRendered(n, spans);
+      if (!ocr && !spans.some((span) => span.textContent?.trim())) noteScannedPage(n);
+    } catch (err) {
+      console.warn(`No selectable text on page ${n}:`, err);
+    }
+    if (!still()) return;
+    try {
+      await renderFormLayer(d, page, viewport, div, annotationCanvasMap, still);
+    } catch (err) {
+      console.warn(`Could not show the form fields on page ${n}:`, err);
+    }
+    if (still()) rendered.set(n, s);
   } catch {
-    return; // the document was closed while this page was drawing
-  }
-  if (!div.isConnected) return; // zoomed or switched documents while rendering
-  div.replaceChildren(canvas);
-  renderAnnotLayer(n, div, viewport);
-  try {
-    const ocr = ocrLines(d, n);
-    const spans = ocr ? renderOcrLayer(ocr, div) : await renderTextLayer(page, viewport, div);
-    onTextLayerRendered(n, spans);
-    if (!ocr && !spans.some((s) => s.textContent?.trim())) noteScannedPage(n);
-  } catch (err) {
-    console.warn(`No selectable text on page ${n}:`, err);
-  }
-  try {
-    await renderFormLayer(d, page, viewport, div, annotationCanvasMap);
-  } catch (err) {
-    console.warn(`Could not show the form fields on page ${n}:`, err);
+    // Failed or the document was closed. Leave the page unmarked so a later layout can retry.
+  } finally {
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    if (inflight.get(n)?.token === token) inflight.delete(n);
   }
 }
 
@@ -396,11 +453,25 @@ async function runOcr() {
 }
 
 function currentPage(): number {
+  const children = pagesEl.children;
+  const count = children.length;
+  if (!count) return doc?.numPages ?? 1;
+  // Pages are stacked in order, so the one under the reading line is a binary search.
   const mid = viewer.scrollTop + viewer.clientHeight / 3;
-  for (const div of pagesEl.children as HTMLCollectionOf<HTMLElement>) {
-    if (div.offsetTop + div.offsetHeight > mid) return Number(div.dataset.page);
+  let lo = 0;
+  let hi = count - 1;
+  let found = count - 1;
+  while (lo <= hi) {
+    const i = (lo + hi) >> 1;
+    const div = children[i] as HTMLElement;
+    if (div.offsetTop + div.offsetHeight > mid) {
+      found = i;
+      hi = i - 1;
+    } else {
+      lo = i + 1;
+    }
   }
-  return doc?.numPages ?? 1;
+  return Number((children[found] as HTMLElement).dataset.page);
 }
 
 function goTo(n: number) {
@@ -411,10 +482,12 @@ function goTo(n: number) {
 }
 
 async function setScale(next: number) {
-  if (!doc) return;
+  const d = doc;
+  if (!d) return;
   const page = currentPage();
   scale = Math.min(Math.max(next, ZOOM_STEPS[0]), ZOOM_STEPS[ZOOM_STEPS.length - 1]);
   await layoutPages();
+  if (doc !== d) return;
   goTo(page);
 }
 
@@ -426,9 +499,11 @@ async function zoom(dir: 1 | -1) {
 }
 
 async function fitWidth() {
-  if (!doc) return;
+  const d = doc;
+  if (!d) return;
   fitMode = true;
-  const base = (await doc.getPage(1)).getViewport({ scale: 1 });
+  const base = (await d.getPage(1)).getViewport({ scale: 1 });
+  if (doc !== d) return;
   await setScale((viewer.clientWidth - 48) / base.width);
 }
 
@@ -456,50 +531,84 @@ const exporter = () => import("./export");
 const writeExport = (bytes: Uint8Array, headers: Record<string, string> = {}) =>
   invoke<string>("write_export", bytes, { headers });
 
+/**
+ * The file as it will be saved, so export includes highlights, drawings,
+ * signatures, typed text and filled-in fields. Plain documents are used as-is.
+ */
+async function openForExport(tab: Tab): Promise<{ doc: PDFDocumentProxy; close: () => void }> {
+  if (!tab.edits.annots.length && !formsChanged(tab.doc)) return { doc: tab.doc, close: () => {} };
+  const { buildPdf } = await import("./save-pdf");
+  const base = formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes;
+  const baked = await openDocument(await buildPdf(base, tab.edits.annots));
+  return { doc: baked, close: () => void baked.loadingTask.destroy() };
+}
+
 function exportWord() {
   return runExclusive(async () => {
-    const d = doc!;
-    const path = await invoke<string | null>("pick_export_file", { kind: "docx", suggestedName: docName });
+    const tab = active;
+    if (!tab) return;
+    const name = docName;
+    const path = await invoke<string | null>("pick_export_file", { kind: "docx", suggestedName: name });
     if (!path) return;
-    const { pdfToDocx } = await exporter();
-    const bytes = await pdfToDocx(d, docName, (n, total) =>
-      setStatus(`Exporting to Word: page ${n} of ${total}…`),
-    );
-    await writeExport(bytes);
-    setStatus(`Saved Word document: ${path}`);
+    const baked = await openForExport(tab);
+    try {
+      const { pdfToDocx } = await exporter();
+      const bytes = await pdfToDocx(baked.doc, name, (n, total) =>
+        setStatus(`Exporting to Word: page ${n} of ${total}…`),
+      );
+      await writeExport(bytes);
+      setStatus(`Saved Word document: ${path}`);
+    } finally {
+      baked.close();
+    }
   });
 }
 
 function exportCurrentPagePng() {
   return runExclusive(async () => {
-    const d = doc!;
+    const tab = active;
+    if (!tab) return;
     const n = currentPage();
-    const suffix = d.numPages > 1 ? ` - page ${n}` : "";
+    const suffix = tab.doc.numPages > 1 ? ` - page ${n}` : "";
     const path = await invoke<string | null>("pick_export_file", { kind: "png", suggestedName: docName + suffix });
     if (!path) return;
     setStatus(`Exporting page ${n}…`);
-    const { renderPagePng } = await exporter();
-    const img = await renderPagePng(await d.getPage(n));
-    await writeExport(img.data);
-    setStatus(`Saved image: ${path}`);
+    const baked = await openForExport(tab);
+    try {
+      const { renderPagePng } = await exporter();
+      const page = await baked.doc.getPage(Math.min(n, baked.doc.numPages));
+      const img = await renderPagePng(page);
+      page.cleanup();
+      await writeExport(img.data);
+      setStatus(`Saved image: ${path}`);
+    } finally {
+      baked.close();
+    }
   });
 }
 
 function exportAllPagesPng() {
   return runExclusive(async () => {
-    const d = doc!;
+    const tab = active;
+    if (!tab) return;
     const folder = await invoke<string | null>("pick_export_folder", { baseName: docName });
     if (!folder) return;
-    const { renderPagePng } = await exporter();
-    const digits = String(d.numPages).length;
-    for (let n = 1; n <= d.numPages; n++) {
-      setStatus(`Exporting images: page ${n} of ${d.numPages}…`);
-      const page = await d.getPage(n);
-      const img = await renderPagePng(page);
-      page.cleanup();
-      await writeExport(img.data, { "x-page": String(n), "x-page-digits": String(digits) });
+    const baked = await openForExport(tab);
+    try {
+      const { renderPagePng } = await exporter();
+      const total = baked.doc.numPages;
+      const digits = String(total).length;
+      for (let n = 1; n <= total; n++) {
+        setStatus(`Exporting images: page ${n} of ${total}…`);
+        const page = await baked.doc.getPage(n);
+        const img = await renderPagePng(page);
+        page.cleanup();
+        await writeExport(img.data, { "x-page": String(n), "x-page-digits": String(digits) });
+      }
+      setStatus(`Saved ${total} image${total === 1 ? "" : "s"} to ${folder}`);
+    } finally {
+      baked.close();
     }
-    setStatus(`Saved ${d.numPages} image${d.numPages === 1 ? "" : "s"} to ${folder}`);
   });
 }
 
@@ -754,8 +863,14 @@ $("save-btn").addEventListener("click", () => void save(false));
 $("save-as-btn").addEventListener("click", () => void save(true));
 pageInput.addEventListener("change", () => goTo(Number(pageInput.value)));
 let saveTimer = 0;
+let scrollFrame = 0;
 viewer.addEventListener("scroll", () => {
-  if (doc && document.activeElement !== pageInput) pageInput.value = String(currentPage());
+  if (!scrollFrame) {
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      if (doc && document.activeElement !== pageInput) pageInput.value = String(currentPage());
+    });
+  }
   // Remember the place shortly after scrolling stops, so it survives closing the app.
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(saveActive, 400);
@@ -775,9 +890,13 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); }
   else if (e.ctrlKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); void zoom(1); }
   else if (e.ctrlKey && e.key === "-") { e.preventDefault(); void zoom(-1); }
-  else if (e.target !== pageInput && (e.key === "PageDown" || e.key === "ArrowRight")) { e.preventDefault(); goTo(currentPage() + 1); }
-  else if (e.target !== pageInput && (e.key === "PageUp" || e.key === "ArrowLeft")) { e.preventDefault(); goTo(currentPage() - 1); }
+  else if (!isTypingTarget(e.target) && (e.key === "PageDown" || e.key === "ArrowRight")) { e.preventDefault(); goTo(currentPage() + 1); }
+  else if (!isTypingTarget(e.target) && (e.key === "PageUp" || e.key === "ArrowLeft")) { e.preventDefault(); goTo(currentPage() - 1); }
 });
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest("input, textarea, [contenteditable]");
+}
 
 // Drag and drop a PDF onto the window.
 void getCurrentWebview().onDragDropEvent((event) => {

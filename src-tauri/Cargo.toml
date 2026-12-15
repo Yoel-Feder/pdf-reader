@@ -1,7 +1,7 @@
 [package]
 name = "pdf-reader"
 version = "0.1.0"
-description = "Lightweight read-only PDF reader for Windows"
+description = "Lightweight PDF reader for Windows"
 authors = ["Joel Feder"]
 edition = "2024"
 

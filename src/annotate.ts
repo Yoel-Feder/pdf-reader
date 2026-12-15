@@ -1,5 +1,8 @@
 import type { PageViewport } from "pdfjs-dist";
+import { mergeLines, type Box } from "./merge-lines";
 import { askSignature, renderText, type InkImage } from "./sign";
+
+export { mergeLines };
 
 /**
  * Annotations drawn on top of the pages: highlight, underline, sticky notes
@@ -46,23 +49,60 @@ interface Snapshot {
   bytes?: Uint8Array;
 }
 
+const MAX_UNDO = 200;
+/** Whole-file copies are what make undo expensive on a large PDF. */
+const MAX_FILE_UNDO = 5;
+
 /** The unsaved annotations of one document, with undo and redo. */
 export class Edits {
   annots: Annot[] = [];
   private nextId = 1;
   private past: Snapshot[] = [];
   private future: Snapshot[] = [];
+  /** Image bytes, once each. Snapshots store a short key instead of the PNG. */
+  private images = new Map<string, string>();
+  private imageKeys = new Map<string, string>();
+  private nextImage = 0;
+
+  private imageKey(src: string): string {
+    let key = this.imageKeys.get(src);
+    if (!key) {
+      key = String(++this.nextImage);
+      this.imageKeys.set(src, key);
+      this.images.set(key, src);
+    }
+    return key;
+  }
+
+  /** Snapshot without copying signature and typed-text PNGs into every step. */
+  private pack(list: Annot[]): string {
+    return JSON.stringify(list.map((a) => {
+      if (!a.src) return a;
+      const { src, ...rest } = a;
+      return { ...rest, srcKey: this.imageKey(src) };
+    }));
+  }
+
+  private unpack(json: string): Annot[] {
+    const list = JSON.parse(json) as (Annot & { srcKey?: string })[];
+    for (const a of list) {
+      if (!a.srcKey) continue;
+      const src = this.images.get(a.srcKey);
+      delete a.srcKey;
+      if (src) a.src = src;
+    }
+    return list;
+  }
 
   /**
    * Call before every change, so it can be undone. Page changes (rotate,
    * delete, ...) also pass the file as it was before, to undo them.
    */
   checkpoint(bytes?: Uint8Array) {
-    this.past.push({ annots: JSON.stringify(this.annots), bytes });
-    // Keep fewer steps that hold a whole copy of the file.
-    while (this.past.length > 200 || this.past.filter((s) => s.bytes).length > 20) {
+    this.past.push({ annots: this.pack(this.annots), bytes });
+    while (this.past.length > MAX_UNDO || this.past.filter((s) => s.bytes).length > MAX_FILE_UNDO) {
       const i = this.past.findIndex((s) => s.bytes);
-      this.past.splice(this.past.length > 200 || i < 0 ? 0 : i, 1);
+      this.past.splice(this.past.length > MAX_UNDO || i < 0 ? 0 : i, 1);
     }
     this.future = [];
   }
@@ -87,15 +127,15 @@ export class Edits {
   undo(currentBytes: Uint8Array): Snapshot | null {
     const prev = this.past.pop();
     if (!prev) return null;
-    this.future.push({ annots: JSON.stringify(this.annots), bytes: prev.bytes && currentBytes });
-    this.annots = JSON.parse(prev.annots);
+    this.future.push({ annots: this.pack(this.annots), bytes: prev.bytes && currentBytes });
+    this.annots = this.unpack(prev.annots);
     return prev;
   }
   redo(currentBytes: Uint8Array): Snapshot | null {
     const next = this.future.pop();
     if (!next) return null;
-    this.past.push({ annots: JSON.stringify(this.annots), bytes: next.bytes && currentBytes });
-    this.annots = JSON.parse(next.annots);
+    this.past.push({ annots: this.pack(this.annots), bytes: next.bytes && currentBytes });
+    this.annots = this.unpack(next.annots);
     return next;
   }
   get canUndo() { return this.past.length > 0; }
@@ -399,8 +439,6 @@ export const css = (c: Rgb) => `rgb(${c.map((v) => Math.round(v * 255)).join(" "
 
 // --- creating annotations ----------------------------------------------------
 
-interface Box { left: number; top: number; right: number; bottom: number }
-
 /** Turn the current text selection into a highlight or underline per page. */
 function markSelection() {
   if (!edits || (tool !== "highlight" && tool !== "underline")) return;
@@ -449,27 +487,6 @@ function markSelection() {
 }
 
 const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-
-/** Join the pieces of each line (one per text span) into one box per line. */
-export function mergeLines(boxes: Box[]): Box[] {
-  const sorted = [...boxes].sort((a, b) => a.top - b.top || a.left - b.left);
-  const out: Box[] = [];
-  for (const b of sorted) {
-    const h = b.bottom - b.top;
-    const line = out.find((o) => {
-      const overlap = Math.min(o.bottom, b.bottom) - Math.max(o.top, b.top);
-      const gap = Math.max(o.left, b.left) - Math.min(o.right, b.right);
-      return overlap > 0.5 * Math.min(h, o.bottom - o.top) && gap < 1.5 * h;
-    });
-    if (line) {
-      line.left = Math.min(line.left, b.left);
-      line.right = Math.max(line.right, b.right);
-      line.top = Math.min(line.top, b.top);
-      line.bottom = Math.max(line.bottom, b.bottom);
-    } else out.push({ ...b });
-  }
-  return out;
-}
 
 function onPagePointerDown(e: PointerEvent) {
   if (!editing || !edits || e.button !== 0 || e === closingPress) return;

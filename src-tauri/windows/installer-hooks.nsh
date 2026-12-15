@@ -14,7 +14,7 @@
   WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\SupportedTypes" ".pdf" ""
   WriteRegStr SHCTX "Software\Classes\Applications\${MAINBINARYNAME}.exe\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   WriteRegStr SHCTX "${PDFREADER_CAPS}" "ApplicationName" "${PRODUCTNAME}"
-  WriteRegStr SHCTX "${PDFREADER_CAPS}" "ApplicationDescription" "Fast, read-only PDF reader"
+  WriteRegStr SHCTX "${PDFREADER_CAPS}" "ApplicationDescription" "Fast PDF reader"
   WriteRegStr SHCTX "${PDFREADER_CAPS}\FileAssociations" ".pdf" "${PDFREADER_PROGID}"
   WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${PDFREADER_CAPS}"
   ; Tell Explorer that file associations changed.
