@@ -73,7 +73,7 @@ export function unpredict(data: Uint8Array, columns: number, colors: number): Ui
 }
 
 /** The picture in an image stream, if it is one this can re-encode. */
-function readPicture(stream: PDFRawStream): Picture | null {
+export function readPicture(stream: PDFRawStream): Picture | null {
   const d = stream.dict;
   const width = (d.lookup(PDFName.of("Width")) as PDFNumber | undefined)?.asNumber() ?? 0;
   const height = (d.lookup(PDFName.of("Height")) as PDFNumber | undefined)?.asNumber() ?? 0;
@@ -114,7 +114,7 @@ function readPicture(stream: PDFRawStream): Picture | null {
 }
 
 /** Every object still reachable from the document's root. */
-function reachable(ctx: PDFContext): Set<PDFRef> {
+export function reachable(ctx: PDFContext): Set<PDFRef> {
   const seen = new Set<PDFRef>();
   const stack: PDFObject[] = [ctx.trailerInfo.Root, ctx.trailerInfo.Info, ctx.trailerInfo.Encrypt].filter(Boolean) as PDFObject[];
   while (stack.length) {

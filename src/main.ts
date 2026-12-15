@@ -722,6 +722,71 @@ async function unprotectCopy() {
   }, "Removing the password");
 }
 
+// --- redaction -------------------------------------------------------------
+
+/** Letters that pdf.js can still read under the areas (should be none). */
+async function readableUnder(bytes: Uint8Array, password: string | undefined, marks: { page: number; area: number[]; term?: string }[]) {
+  const check = await openDocument(bytes.slice(), password);
+  let left = 0;
+  try {
+    for (const n of new Set(marks.map((m) => m.page))) {
+      const tc = await (await check.getPage(n)).getTextContent();
+      const onPage = marks.filter((m) => m.page === n);
+      const terms = onPage.flatMap((m) => (m.term ? [m.term.toLocaleLowerCase()] : []));
+      for (const it of tc.items) {
+        if (!("str" in it) || !it.str.trim()) continue;
+        if (terms.some((t) => it.str.toLocaleLowerCase().includes(t))) { left++; continue; }
+        const [, , , d, x, y] = it.transform;
+        const per = it.width / it.str.length;
+        [...it.str].forEach((ch, i) => {
+          const cx = x + (i + 0.5) * per, cy = y + 0.35 * d;
+          if (ch.trim() && onPage.some((m) => cx > m.area[0] + 1 && cx < m.area[2] - 1 && cy > m.area[1] && cy < m.area[3])) left++;
+        });
+      }
+    }
+  } finally {
+    void check.loadingTask.destroy();
+  }
+  return left;
+}
+
+async function applyRedactions() {
+  const tab = active;
+  if (!tab || busy) return;
+  const marks = tab.edits.annots.filter((a) => a.kind === "redact" && a.area);
+  if (!marks.length) return setStatus("Nothing is marked yet: drag over something, or type a word and press Mark all.");
+  const go = await ask(
+    `Black out ${marks.length} marked area${marks.length === 1 ? "" : "s"} for good?\n\nEverything under the boxes (text, parts of pictures, drawings, comments) is removed from the file, not just covered. Hidden information is removed too: title, author, bookmarks, attachments, sticky notes and hidden copies of the text.\n\nThis saves a new redacted copy. ${tab.name} itself isn't changed.`,
+    { title: APP_NAME, kind: "warning", okLabel: "Redact and save copy…", cancelLabel: "Cancel" },
+  );
+  if (!go) return;
+  await runExclusive(async () => {
+    setStatus("Redacting…");
+    const [{ applyRedactions: redact, browserJpegDecoder }, { buildPdf }] = await Promise.all([import("./redact"), import("./save-pdf")]);
+    const others = tab.edits.annots.filter((a) => a.kind !== "redact");
+    const base = others.length || formsChanged(tab.doc) ? await buildPdf(formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes, others) : tab.bytes;
+    const result = await redact(base, marks.map((m) => ({ page: m.page, area: m.area! })), browserJpegDecoder);
+    // Check the result the way any reader would see it.
+    const left = await readableUnder(result.bytes, tab.password, marks.map((m) => ({ page: m.page, area: m.area!, term: m.term })));
+    if (left) {
+      const save = await ask(`${left} letter${left === 1 ? "" : "s"} may still be readable in the marked areas (for example in an unusual font). Save the copy anyway? You can check it, and redact again with a bigger box.`, {
+        title: APP_NAME, kind: "warning", okLabel: "Save anyway", cancelLabel: "Don't save",
+      });
+      if (!save) return setStatus("Redaction not saved.");
+    }
+    const path = await invoke<string | null>("pick_save_pdf", { suggestedName: `${tab.name.replace(/\.pdf$/i, "")} (redacted)` });
+    if (!path) return setStatus("Redaction not saved.");
+    const written = await invoke<string>("write_pdf", result.bytes);
+    // The marks are done with; Ctrl+Z brings them back.
+    tab.edits.checkpoint();
+    tab.edits.annots = tab.edits.annots.filter((a) => a.kind !== "redact");
+    setAnnotDocument(tab.edits);
+    if (tab === active) await layoutPages();
+    await openPath(written);
+    setStatus(`Saved the redacted copy: ${written}. Removed ${result.letters} letters${result.pictures ? ` and blacked out parts of ${result.pictures} picture${result.pictures === 1 ? "" : "s"}` : ""}.`);
+  }, "Redaction");
+}
+
 $("compress-cancel").addEventListener("click", () => compressDialog.close());
 $("compress-go").addEventListener("click", () => {
   const level = compressDialog.querySelector<HTMLInputElement>("input[name=compress-level]:checked")?.value ?? "medium";
@@ -763,6 +828,12 @@ let saving = false;
 async function save(as: boolean) {
   const tab = active;
   if (!tab || saving || busy) return;
+  if (tab.edits.annots.some((a) => a.kind === "redact")) {
+    const ok = await ask("Some areas are marked for redaction but not blacked out yet, so saving keeps them readable. To remove them, press Apply in the Redact tool. Save anyway?", {
+      title: APP_NAME, kind: "warning", okLabel: "Save anyway", cancelLabel: "Cancel",
+    });
+    if (!ok) return;
+  }
   saving = true;
   try {
     let path: string | null = tab.path;
@@ -946,6 +1017,8 @@ initAnnotate({
   docBytes: () => active!.bytes,
   restoreDocument: (bytes) => reloadTab(active!, bytes),
   getPage: (n) => (doc ? doc.getPage(n) : null),
+  pageCount: () => doc?.numPages ?? 0,
+  applyRedactions: () => void applyRedactions(),
 });
 warmUpPdfjs();
 

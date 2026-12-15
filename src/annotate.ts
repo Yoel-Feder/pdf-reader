@@ -17,12 +17,12 @@ export { mergeLines };
 
 export type Pt = [number, number];
 export type Rgb = [number, number, number];
-export type Tool = "select" | "highlight" | "underline" | "note" | "ink" | "text" | "sign" | "edittext";
+export type Tool = "select" | "highlight" | "underline" | "note" | "ink" | "text" | "sign" | "edittext" | "redact";
 
 export interface Annot {
   id: number;
   page: number; // 1-based
-  kind: "highlight" | "underline" | "note" | "ink" | "image" | "textedit";
+  kind: "highlight" | "underline" | "note" | "ink" | "image" | "textedit" | "redact";
   color: Rgb;
   /** highlight/underline: one quad per line, corners as seen on screen: upper-left, upper-right, lower-left, lower-right. */
   quads?: Pt[][];
@@ -42,6 +42,9 @@ export interface Annot {
   typed?: { text: string; size: number };
   /** image: a signature (flattened into the page when saved). */
   signature?: boolean;
+  /** redact: the area to black out (x0, y0, x1, y1), and the word it was found by, if any. */
+  area?: [number, number, number, number];
+  term?: string;
   /** textedit: a line of the PDF's own text, changed. */
   edit?: TextEdit;
 }
@@ -140,6 +143,15 @@ export class Edits {
     this.annots.push(annot);
     return annot;
   }
+  /** Add several at once, undone in one step. */
+  addAll(list: Omit<Annot, "id">[]): Annot[] {
+    this.checkpoint();
+    return list.map((a) => {
+      const annot = { ...a, id: this.nextId++ };
+      this.annots.push(annot);
+      return annot;
+    });
+  }
   remove(id: number) {
     this.checkpoint();
     this.annots = this.annots.filter((a) => a.id !== id);
@@ -173,6 +185,9 @@ interface Host {
   restoreDocument(bytes: Uint8Array): Promise<void>;
   /** The open document's page n, for reading its text. */
   getPage(n: number): Promise<PDFPageProxy> | null;
+  pageCount(): number;
+  /** Black out the marked areas for good, in a new copy. */
+  applyRedactions(): void;
 }
 
 export const PALETTE: { name: string; rgb: Rgb }[] = [
@@ -183,7 +198,7 @@ export const PALETTE: { name: string; rgb: Rgb }[] = [
   { name: "Red", rgb: [0.9, 0.18, 0.15] },
   { name: "Black", rgb: [0.1, 0.1, 0.12] },
 ];
-const DEFAULT_COLOR: Record<Exclude<Tool, "select">, number> = { highlight: 0, underline: 4, note: 0, ink: 4, text: 5, sign: 5, edittext: 5 };
+const DEFAULT_COLOR: Record<Exclude<Tool, "select">, number> = { highlight: 0, underline: 4, note: 0, ink: 4, text: 5, sign: 5, edittext: 5, redact: 5 };
 const TEXT_FONT = `"Segoe UI", Arial, sans-serif`;
 const TEXT_SIZE = 11; // points
 const TEXT_RES = 4; // pixels per point in the saved image of typed text
@@ -199,6 +214,7 @@ const HINTS: Record<Tool, string> = {
   ink: "Draw on the page with the mouse or a pen.",
   text: "Click on the page to type, for example to fill in a form without fields.",
   sign: "Click on the page where the signature goes.",
+  redact: "Drag over anything to hide it for good, or mark every match of a word. Then Apply.",
   edittext: "Click a line of the PDF's text to change it. Enter to finish, Esc to cancel.",
 };
 
@@ -224,6 +240,8 @@ const hintEl = $<HTMLElement>("edit-hint");
 const swatchesEl = $<HTMLElement>("swatches");
 const undoBtn = $<HTMLButtonElement>("undo-btn");
 const redoBtn = $<HTMLButtonElement>("redo-btn");
+const redactTools = $<HTMLElement>("redact-tools");
+const redactTerm = $<HTMLInputElement>("redact-term");
 const toolButtons = [...editBar.querySelectorAll<HTMLButtonElement>("[data-tool]")];
 
 export function initAnnotate(h: Host) {
@@ -232,6 +250,9 @@ export function initAnnotate(h: Host) {
   $("edit-close").addEventListener("click", () => setEditing(false));
   for (const b of toolButtons) b.addEventListener("click", () => void setTool(b.dataset.tool as Tool));
   undoBtn.addEventListener("click", () => undo());
+  $("redact-mark-all").addEventListener("click", () => void markAll());
+  redactTerm.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") void markAll(); });
+  $("redact-apply").addEventListener("click", () => host.applyRedactions());
   redoBtn.addEventListener("click", () => redo());
   for (const [i, c] of PALETTE.entries()) {
     const b = document.createElement("button");
@@ -298,12 +319,13 @@ async function setTool(t: Tool) {
   closePopover();
   for (const b of toolButtons) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
   host.pagesEl.dataset.tool = editing ? t : "";
+  redactTools.hidden = !(editing && t === "redact");
   updateBar();
 }
 
 function updateBar() {
   hintEl.textContent = HINTS[tool];
-  const current = tool === "select" || tool === "sign" || tool === "edittext" ? -1 : colorIndex[tool];
+  const current = tool === "select" || tool === "sign" || tool === "edittext" || tool === "redact" ? -1 : colorIndex[tool];
   swatchesEl.hidden = current < 0;
   [...swatchesEl.children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === current)));
   undoBtn.disabled = !edits?.canUndo;
@@ -311,7 +333,7 @@ function updateBar() {
 }
 
 function currentColor(): Rgb {
-  return PALETTE[tool === "select" || tool === "sign" || tool === "edittext" ? 0 : colorIndex[tool]].rgb;
+  return PALETTE[tool === "select" || tool === "sign" || tool === "edittext" || tool === "redact" ? 0 : colorIndex[tool]].rgb;
 }
 
 function changed(pages: Iterable<number>) {
@@ -427,6 +449,10 @@ function drawAnnot(g: SVGGElement, a: Annot, vp: PageViewport) {
     } else {
       g.append(el("rect", { x: r.x, y: r.y, width: r.w, height: r.h, class: "hit", fill: "transparent" }));
     }
+  } else if (a.kind === "redact" && a.area) {
+    const [x0, y0, x1, y1] = a.area;
+    const corners = ([[x0, y1], [x1, y1], [x1, y0], [x0, y0]] as Pt[]).map((p) => toView(vp, p));
+    g.append(el("polygon", { points: pts(corners), class: "redact-mark" }));
   } else if (a.kind === "textedit" && a.edit) {
     // The changed line: the old one painted over, the new text on top.
     const e = a.edit;
@@ -542,7 +568,7 @@ function onPagePointerDown(e: PointerEvent) {
     return;
   }
   const div = target.closest?.<HTMLElement>(".page");
-  if (!div || !["note", "ink", "text", "sign", "edittext"].includes(tool)) return;
+  if (!div || !["note", "ink", "text", "sign", "edittext", "redact"].includes(tool)) return;
   if (target.closest(".annotationLayer section, .text-edit")) return; // a form field
   const n = Number(div.dataset.page);
   const vp = viewports.get(n);
@@ -560,6 +586,10 @@ function onPagePointerDown(e: PointerEvent) {
   if (tool === "edittext") {
     const [x, y] = local(e);
     void editLine(n, vp.convertToPdfPoint(x, y) as Pt, null);
+    return;
+  }
+  if (tool === "redact") {
+    drawRedactBox(e, div, n, vp, local);
     return;
   }
   if (tool === "sign") {
@@ -932,6 +962,15 @@ function openPopover(a: Annot, focusText: boolean) {
       row.prepend(note);
     }
     pop.append(row);
+  } else if (a.kind === "redact") {
+    text.remove();
+    for (const s of row.querySelectorAll(".swatch")) s.remove();
+    del.textContent = "Remove mark";
+    const note = document.createElement("span");
+    note.className = "annot-pop-note";
+    note.textContent = a.term ? `Marked for "${a.term}"` : "Marked for redaction";
+    row.prepend(note);
+    pop.append(row);
   } else if (a.kind === "textedit") {
     text.remove();
     for (const s of row.querySelectorAll(".swatch")) s.remove();
@@ -988,6 +1027,73 @@ function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   if (key === "e") { setEditing(!editing); return; }
   if (!editing) return;
-  const t = ({ v: "select", h: "highlight", u: "underline", n: "note", d: "ink", t: "text", s: "sign", x: "edittext" } as const)[key];
+  const t = ({ v: "select", h: "highlight", u: "underline", n: "note", d: "ink", t: "text", s: "sign", x: "edittext", r: "redact" } as const)[key];
   if (t) void setTool(t);
+}
+
+// --- redaction marks ---------------------------------------------------------
+
+/** Drag out a box to black out. */
+function drawRedactBox(e: PointerEvent, div: HTMLElement, n: number, vp: PageViewport, local: (ev: PointerEvent) => Pt) {
+  const svg = div.querySelector<SVGSVGElement>("svg.shapes");
+  if (!svg || !edits) return;
+  const start = local(e);
+  const box = el("rect", { x: start[0], y: start[1], width: 0, height: 0, class: "redact-mark" });
+  svg.append(box);
+  svg.style.pointerEvents = "all";
+  svg.setPointerCapture(e.pointerId);
+  let end = start;
+  const move = (ev: PointerEvent) => {
+    end = local(ev);
+    box.setAttribute("x", String(Math.min(start[0], end[0])));
+    box.setAttribute("y", String(Math.min(start[1], end[1])));
+    box.setAttribute("width", String(Math.abs(end[0] - start[0])));
+    box.setAttribute("height", String(Math.abs(end[1] - start[1])));
+  };
+  const up = () => {
+    svg.removeEventListener("pointermove", move);
+    svg.removeEventListener("pointerup", up);
+    svg.removeEventListener("pointercancel", up);
+    svg.style.pointerEvents = "";
+    box.remove();
+    if (Math.abs(end[0] - start[0]) < 3 || Math.abs(end[1] - start[1]) < 3 || !edits) return;
+    const [ax, ay] = vp.convertToPdfPoint(start[0], start[1]) as Pt;
+    const [bx, by] = vp.convertToPdfPoint(end[0], end[1]) as Pt;
+    edits.add({ page: n, kind: "redact", color: [0, 0, 0], area: [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)] });
+    changed([n]);
+    host.setStatus("Marked. Nothing is removed until you press Apply.");
+  };
+  svg.addEventListener("pointermove", move);
+  svg.addEventListener("pointerup", up);
+  svg.addEventListener("pointercancel", up);
+}
+
+/** Mark every match of the typed word or phrase, on every page. */
+async function markAll() {
+  const term = redactTerm.value.trim();
+  if (!term || !edits) return;
+  const list = edits;
+  const needle = term.toLocaleLowerCase();
+  const found: Omit<Annot, "id">[] = [];
+  for (let n = 1; n <= host.pageCount(); n++) {
+    const page = await host.getPage(n);
+    if (!page) return;
+    const { items } = await pageText(page);
+    for (const it of items) {
+      const [a, b, c, d, x, y] = it.transform;
+      const str = it.str.toLocaleLowerCase();
+      if (!str || a <= 0 || d <= 0 || Math.abs(b) > a * 0.01 || Math.abs(c) > d * 0.01) continue;
+      const per = it.width / it.str.length; // the letters' average width
+      for (let i = str.indexOf(needle); i >= 0; i = str.indexOf(needle, i + needle.length)) {
+        // A little wider than the letters' estimated place, so none is missed.
+        const pad = per * 0.35;
+        found.push({ page: n, kind: "redact", color: [0, 0, 0], term, area: [x + i * per - pad, y - 0.25 * d, x + (i + needle.length) * per + pad, y + 0.9 * d] });
+      }
+    }
+  }
+  if (edits !== list) return;
+  if (!found.length) { host.setStatus(`No "${term}" found (words split across lines aren't found).`); return; }
+  list.addAll(found);
+  changed(found.map((f) => f.page));
+  host.setStatus(`Marked ${found.length} match${found.length === 1 ? "" : "es"} of "${term}". Check them, then press Apply.`);
 }

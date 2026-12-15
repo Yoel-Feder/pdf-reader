@@ -241,13 +241,43 @@ interface Glyph { center: [number, number]; font: FontInfo }
 
 interface WalkResult { data?: Uint8Array; resources?: PDFDict }
 
+/** Extra removal for redaction: pictures, drawings and unreadable text under the areas. */
+export interface RedactWalk {
+  /** Filled with the pictures that overlap an area, numbered in drawing order. */
+  imageHits?: ImageHit[];
+  /** Replacements for those pictures by number: a new image, or null to drop it. */
+  images?: Map<number, PDFRef | null>;
+}
+
+/** A picture (image XObject) drawn over an area: its number, object and placement. */
+export interface ImageHit { seq: number; ref: PDFRef; ctm: Matrix }
+
+const intersects = (r: Rect, b: Rect) => r.x0 < b.x1 && b.x0 < r.x1 && r.y0 < b.y1 && b.y0 < r.y1;
+
+/** How much of `b` (by width and height) lies inside `r`, 0..1. */
+function overlapShare(r: Rect, b: Rect): number {
+  const w = Math.min(r.x1, b.x1) - Math.max(r.x0, b.x0), h = Math.min(r.y1, b.y1) - Math.max(r.y0, b.y0);
+  if (w <= 0 || h <= 0) return 0;
+  return Math.min(w / Math.max(b.x1 - b.x0, 1e-6), h / Math.max(b.y1 - b.y0, 1e-6));
+}
+
+/** Keys of a marked-content property list that carry a second copy of the text. */
+const TEXT_KEYS = ["ActualText", "Alt", "E"];
+
+function boxOf(m: Matrix, x0: number, y0: number, x1: number, y1: number): Rect {
+  const pts = [apply(m, x0, y0), apply(m, x1, y0), apply(m, x0, y1), apply(m, x1, y1)];
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
 class Walker {
   private fonts = new Map<PDFObject, FontInfo>();
   removed: number[];
   unremovable: number[];
   found: Glyph[] = [];
+  private imageSeq = 0;
 
-  constructor(private doc: PDFDocument, private rects: Rect[], private remove: boolean) {
+  constructor(private doc: PDFDocument, private rects: Rect[], private remove: boolean, private redact?: RedactWalk) {
     this.removed = rects.map(() => 0);
     this.unremovable = rects.map(() => 0);
   }
@@ -278,6 +308,23 @@ class Walker {
     let tm: Matrix = IDENTITY;
     let tlm: Matrix = IDENTITY;
     const n = (a: Operand | undefined) => (typeof a === "number" ? a : 0);
+    let unreadableHit = false;
+    // Open marked-content sequences. One that carries a copy of its text
+    // (ActualText, Alt, E) and had something removed loses its properties,
+    // or the "hidden" copy would still be readable after redaction.
+    const marked: { index: number; tag: string; text: boolean; dirty: boolean }[] = [];
+    const touched = () => { for (const m of marked) m.dirty = true; };
+    // Pictures swapped or dropped here, and names still drawn as they are.
+    const goneNames = new Set<string>();
+    const keptNames = new Set<string>();
+    // The path being built (redaction removes small drawings under an area).
+    let pathStart = -1;
+    let pathBox: Rect | null = null;
+    let clipping = false;
+    const addPoint = (x: number, y: number) => {
+      const [px, py] = apply(gs.ctm, x, y);
+      pathBox = pathBox ? { x0: Math.min(pathBox.x0, px), y0: Math.min(pathBox.y0, py), x1: Math.max(pathBox.x1, px), y1: Math.max(pathBox.y1, py) } : { x0: px, y0: py, x1: px, y1: py };
+    };
 
     const nextLine = (tx: number, ty: number) => {
       tlm = mul([1, 0, 0, 1, tx, ty], tlm);
@@ -288,15 +335,20 @@ class Walker {
     const layout = (str: Uint8Array) => {
       const f = gs.font;
       if (!f?.ok) return null;
-      const out: { start: number; end: number; tx: number; center: [number, number] }[] = [];
+      const out: { start: number; end: number; tx: number; center: [number, number]; box: Rect }[] = [];
       for (let i = 0; i < str.length;) {
         const len = f.codeLen(str, i);
         if (!len) return null;
         const code = readCode(str, i, len);
         const w0 = f.width(code);
         const tx = (w0 * gs.size + gs.charSpace + (len === 1 && code === 32 ? gs.wordSpace : 0)) * gs.hScale;
-        const center = apply(mul(tm, gs.ctm), (w0 * gs.size * gs.hScale) / 2, gs.rise + 0.35 * gs.size);
-        out.push({ start: i, end: i + len, tx, center });
+        const m = mul(tm, gs.ctm);
+        const center = apply(m, (w0 * gs.size * gs.hScale) / 2, gs.rise + 0.35 * gs.size);
+        // Where the letter may be drawn: its advance, widened a little on both
+        // sides for fonts whose shapes stick out (or whose widths are wrong).
+        const adv = Math.max(Math.abs(w0), 0.5) * gs.size * gs.hScale;
+        const box = boxOf(m, -0.2 * Math.abs(gs.size), gs.rise - 0.25 * gs.size, adv + 0.1 * Math.abs(gs.size), gs.rise + 0.9 * gs.size);
+        out.push({ start: i, end: i + len, tx, center, box });
         tm = mul([1, 0, 0, 1, tx, 0], tm);
         i += len;
       }
@@ -329,7 +381,9 @@ class Walker {
           keep = [];
         };
         for (const g of glyphs) {
-          const r = this.hit(g.center);
+          // Redaction takes any letter that reaches into an area, not just
+          // those centred in it: a half-covered letter could still be read.
+          const r = this.redact ? this.rects.findIndex((x) => inRect(x, g.center) || overlapShare(x, g.box) >= 0.3) : this.hit(g.center);
           if (r >= 0 && gs.font) this.found.push({ center: g.center, font: gs.font });
           if (r >= 0 && this.remove && gs.size !== 0 && gs.hScale !== 0) {
             flush();
@@ -342,9 +396,10 @@ class Walker {
         }
         flush();
       }
+      unreadableHit = false;
       if (unreadable) {
         const r = this.hit(start);
-        if (r >= 0) this.unremovable[r]++;
+        if (r >= 0) { this.unremovable[r]++; unreadableHit = true; }
       }
       return changed ? out : null;
     };
@@ -381,7 +436,58 @@ class Walker {
           const arg = a[a.length - 1];
           const items = o.op === "TJ" ? (Array.isArray(arg) ? arg : []) : [arg];
           const result = show(items);
-          if (result) replace.set(i, prefix + writeOp("TJ", [result]));
+          // Redaction: text that can't be taken out letter by letter goes whole.
+          if (this.redact && unreadableHit) { replace.set(i, prefix); touched(); }
+          else if (result) { replace.set(i, prefix + writeOp("TJ", [result])); touched(); }
+          break;
+        }
+        case "BMC": marked.push({ index: i, tag: "", text: false, dirty: false }); break;
+        case "BDC": {
+          const tag = a[0] && typeof a[0] === "object" && "name" in a[0] ? a[0].name : "Span";
+          const p = a[1];
+          let text = false;
+          if (p && typeof p === "object" && "dict" in p) text = TEXT_KEYS.some((k) => p.dict.has(k));
+          else if (p && typeof p === "object" && "name" in p) {
+            const props = asDict(dictGet(this.doc, asDict(dictGet(this.doc, res, "Properties")), p.name));
+            text = !!props && TEXT_KEYS.some((k) => props.has(PDFName.of(k)));
+          }
+          marked.push({ index: i, tag, text, dirty: false });
+          break;
+        }
+        case "EMC": {
+          const m = marked.pop();
+          if (m && this.redact && m.text && m.dirty) replace.set(m.index, writeOp("BMC", [{ name: m.tag }]));
+          break;
+        }
+        case "m": case "l": if (pathStart < 0) { pathStart = i; clipping = false; } addPoint(n(a[0]), n(a[1])); break;
+        case "c": if (pathStart < 0) pathStart = i; addPoint(n(a[0]), n(a[1])); addPoint(n(a[2]), n(a[3])); addPoint(n(a[4]), n(a[5])); break;
+        case "v": case "y": if (pathStart < 0) pathStart = i; addPoint(n(a[0]), n(a[1])); addPoint(n(a[2]), n(a[3])); break;
+        case "re": {
+          if (pathStart < 0) { pathStart = i; clipping = false; }
+          const [x, y, w, h] = [n(a[0]), n(a[1]), n(a[2]), n(a[3])];
+          addPoint(x, y); addPoint(x + w, y + h); addPoint(x + w, y); addPoint(x, y + h);
+          break;
+        }
+        case "h": break;
+        case "W": case "W*": clipping = true; break;
+        case "S": case "s": case "f": case "F": case "f*": case "B": case "B*": case "b": case "b*": case "n": {
+          const box: Rect | null = pathBox;
+          if (this.redact && box && !clipping && o.op !== "n" && pathStart >= 0) {
+            // A drawing mostly under an area (a signature, a stamp) is removed;
+            // big shapes crossing it (table lines, backgrounds) stay, covered by the box.
+            const area = (r: Rect) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
+            const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+            const under = this.rects.some((r) => intersects(r, box) && (inRect(r, [cx, cy]) || area(box) <= area(r) * 2));
+            if (under) { for (let k = pathStart; k <= i; k++) replace.set(k, ""); touched(); }
+          }
+          pathStart = -1;
+          pathBox = null;
+          clipping = false;
+          break;
+        }
+        case "BI": {
+          // Inline picture: dropped if it overlaps an area.
+          if (this.redact && this.rects.some((r) => intersects(r, boxOf(gs.ctm, 0, 0, 1, 1)))) { replace.set(i, ""); touched(); }
           break;
         }
         case "gs": {
@@ -399,12 +505,32 @@ class Walker {
           const xobjects = asDict(dictGet(this.doc, res, "XObject"));
           const ref = xobjects?.get(PDFName.of(name));
           const form = lookup(this.doc, ref);
+          if (form instanceof PDFStream && asName(dictGet(this.doc, form.dict, "Subtype")) === "Image") {
+            const seq = this.imageSeq++;
+            const box = boxOf(gs.ctm, 0, 0, 1, 1);
+            if (!this.redact || !(ref instanceof PDFRef) || !this.rects.some((r) => intersects(r, box))) {
+              keptNames.add(name);
+              break;
+            }
+            this.redact.imageHits?.push({ seq, ref, ctm: gs.ctm });
+            touched();
+            const swap = this.redact.images?.get(seq);
+            if (swap === null) { replace.set(i, ""); goneNames.add(name); }
+            else if (swap) {
+              const newName = `FolioRedacted${seq}`;
+              newForms.set(newName, swap);
+              replace.set(i, writeOp("Do", [{ name: newName }]));
+              goneNames.add(name);
+            } else keptNames.add(name);
+            break;
+          }
           if (!(form instanceof PDFStream) || asName(dictGet(this.doc, form.dict, "Subtype")) !== "Form") break;
           const m = asArray(this.doc, dictGet(this.doc, form.dict, "Matrix")).map((x) => asNum(x));
           const formCtm = mul(m.length === 6 ? (m as Matrix) : IDENTITY, gs.ctm);
           const formRes = asDict(dictGet(this.doc, form.dict, "Resources")) ?? res;
           const result = this.walk(streamBytes(form), formRes, formCtm, depth + 1);
           if (result.data) {
+            touched();
             // A changed copy of the form, used only here (others may share the original).
             const copy = this.doc.context.flateStream(result.data);
             for (const [k, v] of form.dict.entries()) {
@@ -419,12 +545,17 @@ class Walker {
       }
     });
 
+    // Sequences left open at the end of the stream.
+    for (const m of marked) if (this.redact && m.text && m.dirty) replace.set(m.index, writeOp("BMC", [{ name: m.tag }]));
     const out: WalkResult = {};
     if (replace.size) out.data = rewriteContent(data, ops, replace);
-    if (newForms.size && res) {
-      const xobjects = asDict(dictGet(this.doc, res, "XObject"))!;
+    const unused = [...goneNames].filter((k) => !keptNames.has(k));
+    if ((newForms.size || unused.length) && res) {
+      const xobjects = asDict(dictGet(this.doc, res, "XObject")) ?? this.doc.context.obj({});
       const newX = xobjects.clone(this.doc.context);
       for (const [k, ref] of newForms) newX.set(PDFName.of(k), ref);
+      // The original of a blacked-out picture must not stay in the file through this page.
+      for (const k of unused) newX.delete(PDFName.of(k));
       const newRes = res.clone(this.doc.context);
       newRes.set(PDFName.of("XObject"), newX);
       out.resources = newRes;
@@ -460,4 +591,20 @@ export function fontInRect(doc: PDFDocument, page: PDFPage, rect: Rect): FontFac
   if (!best) return null;
   const { baseFont, serif, fixedPitch, bold, italic } = best;
   return { baseFont, serif, fixedPitch, bold, italic };
+}
+
+/**
+ * Redaction of one page: letters, pictures and drawings under the areas are
+ * removed. Pass the result of a first call (with `imageHits`) and the new
+ * pictures (with `images`) to replace the pictures too.
+ */
+export function redactPage(doc: PDFDocument, page: PDFPage, rects: Rect[], opts: RedactWalk): RemovalResult {
+  const w = new Walker(doc, rects, true, opts);
+  if (!rects.length) return { removed: [], unremovable: [] };
+  const result = w.walk(pageContent(doc, page), pageResources(doc, page), IDENTITY);
+  if (opts.images) {
+    if (result.data) page.node.set(PDFName.of("Contents"), doc.context.register(doc.context.flateStream(result.data)));
+    if (result.resources) page.node.set(PDFName.of("Resources"), result.resources);
+  }
+  return { removed: w.removed, unremovable: w.unremovable };
 }
