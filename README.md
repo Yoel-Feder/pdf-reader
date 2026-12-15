@@ -18,6 +18,8 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Light/dark theme (`Ctrl+Shift+D`), optional dark pages, full-screen reading (`F11`) | ✅ Done |
 | OCR for scanned pages (English, offline): select, copy and search scanned text | ✅ Done |
 | Export to Word (.docx): text as editable paragraphs, pages without text kept as pictures | ✅ Done |
+| Export to Excel (.xlsx): a sheet per page, tables split into cells, numbers (1,200 / $5.00 / 12% / (350)) become real numbers | ✅ Done |
+| Export to PowerPoint (.pptx): a slide per page, the page as a picture with its text taken out and put back as editable text boxes in a matching font and colour | ✅ Done |
 | Export as image: current page or all pages to a folder (PNG, 150 DPI) | ✅ Done |
 | Share button (Windows share sheet: Mail, Outlook, Nearby Share, apps) | ✅ Done |
 | Set as default PDF app (open files from Explorer) | ✅ Done |
@@ -93,6 +95,8 @@ index.html            UI shell (toolbar + viewer)
 src/main.ts           Opening files, tabs, rendering pages with pdf.js, zoom and navigation
 src/pdf.ts            Loads pdf.js on demand and shares one warmed-up pdf.js worker
 src/export.ts         PDF to Word (.docx) and PNG export
+src/office-export.ts  Excel and PowerPoint files (rows/columns from text, Office XML in a zip)
+src/office-pages.ts   Pages to sheets and slides (text taken out of the slide pictures)
 src/text-layer.ts     Invisible, selectable text over each page (copy with Ctrl+C)
 src/search.ts         Find bar: searches every page, highlights matches
 src/sidebar.ts        Sidebar: page thumbnails and bookmarks (outline)

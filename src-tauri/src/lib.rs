@@ -70,6 +70,8 @@ enum ExportTarget {
 #[serde(rename_all = "lowercase")]
 enum ExportKind {
     Docx,
+    Xlsx,
+    Pptx,
     Png,
 }
 
@@ -77,19 +79,24 @@ impl ExportKind {
     fn ext(self) -> &'static str {
         match self {
             ExportKind::Docx => "docx",
+            ExportKind::Xlsx => "xlsx",
+            ExportKind::Pptx => "pptx",
             ExportKind::Png => "png",
         }
     }
     fn label(self) -> &'static str {
         match self {
             ExportKind::Docx => "Word document",
+            ExportKind::Xlsx => "Excel workbook",
+            ExportKind::Pptx => "PowerPoint presentation",
             ExportKind::Png => "PNG image",
         }
     }
     /// Check the file signature so only real exports get written.
     fn matches(self, bytes: &[u8]) -> bool {
         match self {
-            ExportKind::Docx => bytes.starts_with(b"PK\x03\x04"),
+            // Office files are zip packages.
+            ExportKind::Docx | ExportKind::Xlsx | ExportKind::Pptx => bytes.starts_with(b"PK\x03\x04"),
             ExportKind::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
         }
     }
@@ -116,7 +123,7 @@ pub(crate) fn safe_file_stem(name: &str) -> String {
     }
 }
 
-/// Show the Save dialog for a .docx or .png export. Returns the chosen path,
+/// Show the Save dialog for a .docx, .xlsx, .pptx or .png export. Returns the chosen path,
 /// or `None` if the user cancelled.
 #[tauri::command]
 async fn pick_export_file(
@@ -331,6 +338,8 @@ mod tests {
         assert!(!ExportKind::Png.matches(b"PK\x03\x04"));
         assert!(ExportKind::Docx.matches(b"PK\x03\x04rest"));
         assert!(!ExportKind::Docx.matches(b"%PDF-1.7"));
+        assert!(ExportKind::Xlsx.matches(b"PK\x03\x04rest"));
+        assert!(!ExportKind::Pptx.matches(b"\x89PNG\r\n\x1a\n"));
     }
 
     #[test]
