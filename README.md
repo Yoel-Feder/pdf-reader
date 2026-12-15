@@ -1,6 +1,6 @@
-# PDF Reader
+# Folio
 
-A fast, lightweight, **read-only** PDF reader for Windows. No accounts, no upsells, no "edit with Pro" banners: just open a PDF and read it.
+Folio is a fast, lightweight, **read-only** PDF reader for Windows. No accounts, no upsells, no "edit with Pro" banners: just open a PDF and read it.
 
 Built with [Tauri 2](https://tauri.app) (small native Windows app using the built-in WebView2) and [pdf.js](https://mozilla.github.io/pdf.js/) (Mozilla's PDF renderer, the one inside Firefox).
 
@@ -45,14 +45,16 @@ npm run tauri build    # makes an installer in src-tauri\target\release\bundle\
 
 ## Make it your default PDF app
 
-Install with the **setup .exe** (NSIS installer). It registers PDF Reader for `.pdf` files, but Windows always asks you to confirm a new default once:
+**Had the older "PDF Reader" installed?** The app was renamed to Folio, so Windows sees it as a new app. Uninstall **PDF Reader** first (Settings > Apps > Installed apps), then run the new setup. Doing it in that order keeps Folio registered for `.pdf` files.
+
+Install with the **setup .exe** (NSIS installer). It registers Folio for `.pdf` files, but Windows always asks you to confirm a new default once:
 
 1. Right-click any PDF, choose **Open with** > **Choose another app**.
-2. Pick **PDF Reader**, then click **Always**.
+2. Pick **Folio**, then click **Always**.
 
-Or go to **Settings** > **Apps** > **Default apps**, search for `.pdf`, and pick **PDF Reader**.
+Or go to **Settings** > **Apps** > **Default apps**, search for `.pdf`, and pick **Folio**.
 
-Double-clicking a PDF while PDF Reader is already open reuses the open window instead of starting a second copy.
+Double-clicking a PDF while Folio is already open reuses the open window instead of starting a second copy.
 
 ## Project layout
 

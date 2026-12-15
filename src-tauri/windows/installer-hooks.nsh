@@ -1,9 +1,9 @@
-; Extra registry entries so Windows lists PDF Reader as a choice for .pdf files
+; Extra registry entries so Windows lists Folio as a choice for .pdf files
 ; in Settings > Apps > Default apps and in "Open with". Tauri's own file
 ; association (bundle.fileAssociations in tauri.conf.json) creates the
 ; PdfReader.Document ProgID; these entries advertise it to Windows.
 ; Windows 10/11 never lets an installer silently take over the default: the
-; user still picks PDF Reader once, in Settings or the "Open with" dialog.
+; user still picks Folio once, in Settings or the "Open with" dialog.
 
 !define PDFREADER_PROGID "PdfReader.Document"
 !define PDFREADER_CAPS "Software\${MANUFACTURER}\${PRODUCTNAME}\Capabilities"

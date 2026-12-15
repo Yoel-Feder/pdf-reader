@@ -24,7 +24,7 @@ fn is_pdf(path: &Path) -> bool {
         && path.is_file()
 }
 
-/// Finds the PDF in a command line such as `"PDF Reader.exe" "C:\Docs\file.pdf"`.
+/// Finds the PDF in a command line such as `"Folio.exe" "C:\Docs\file.pdf"`.
 /// Arguments are resolved against `cwd`. Anything that is not an existing .pdf
 /// file is ignored.
 fn pdf_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Option<PathBuf> {
@@ -342,7 +342,7 @@ mod tests {
         std::fs::write(&txt, b"x").unwrap();
 
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let exe = "PDF Reader.exe";
+        let exe = "Folio.exe";
 
         // Absolute path, as Explorer passes it.
         assert_eq!(pdf_from_args(args(&[exe, pdf.to_str().unwrap()]), Path::new("/")), Some(pdf.clone()));

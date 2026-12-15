@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PDF Reader",
+  "productName": "Folio",
   "version": "0.1.0",
   "identifier": "com.yoelfeder.pdfreader",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "PDF Reader",
+        "title": "Folio",
         "width": 1100,
         "height": 800,
         "minWidth": 480,

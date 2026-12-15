@@ -7,7 +7,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { loadPdfjs, openDocument, warmUpPdfjs } from "./pdf";
 import { renderTextLayer } from "./text-layer";
-import { initSearch, onTextLayerRendered, setSearchDocument } from "./search";
+import { initSearch, onTextLayerRendered, openFind, setSearchDocument } from "./search";
+import { APP_NAME } from "./brand";
 import { initSidebar, setSidebarDocument } from "./sidebar";
 import { initView, isReadingView, setReadingView } from "./view";
 import { ocrLines, pageHasNoText, recognizePage, renderOcrLayer, stopOcr } from "./ocr";
@@ -25,15 +26,15 @@ const pageInput = $<HTMLInputElement>("page-input");
 const pageCount = $<HTMLSpanElement>("page-count");
 const zoomLabel = $<HTMLSpanElement>("zoom-label");
 const statusEl = $<HTMLElement>("status");
-const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fullscreen-btn", "ocr-btn"].map((id) =>
+const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fullscreen-btn", "ocr-btn", "find-btn"].map((id) =>
   $<HTMLButtonElement>(id),
 );
 
-const actionButtons = ["export-word-btn", "export-image-btn", "share-btn"].map((id) =>
+const actionButtons = ["export-btn", "share-btn"].map((id) =>
   $<HTMLButtonElement>(id),
 );
-const imageMenu = $<HTMLDivElement>("image-menu");
-const imageMenuBtn = $<HTMLButtonElement>("export-image-btn");
+const exportMenu = $<HTMLDivElement>("export-menu");
+const exportMenuBtn = $<HTMLButtonElement>("export-btn");
 
 const ZOOM_STEPS = [0.25, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
@@ -162,7 +163,7 @@ async function switchTo(tab: Tab) {
   tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
   setSearchDocument(doc);
   void setSidebarDocument(doc);
-  await getCurrentWindow().setTitle(`${tab.name} - PDF Reader`);
+  await getCurrentWindow().setTitle(`${tab.name} - ${APP_NAME}`);
   emptyState.hidden = true;
   pageInput.disabled = false;
   pageInput.max = String(doc.numPages);
@@ -215,7 +216,7 @@ async function showNoDocument() {
   setSearchDocument(null);
   void setSidebarDocument(null);
   setStatus("");
-  await getCurrentWindow().setTitle("PDF Reader");
+  await getCurrentWindow().setTitle(APP_NAME);
 }
 
 function cycleTab(dir: 1 | -1) {
@@ -293,6 +294,7 @@ async function renderPage(n: number) {
 // --- OCR (scanned pages) ---------------------------------------------------
 
 const ocrBtn = $<HTMLButtonElement>("ocr-btn");
+const OCR_TITLE = ocrBtn.title;
 let ocrRun: { doc: PDFDocumentProxy; cancelled: boolean } | null = null;
 
 /** The first time a tab shows a page with no text, point at the OCR button. */
@@ -300,7 +302,7 @@ function noteScannedPage(n: number) {
   if (!active || active.scanHintShown || ocrRun) return;
   active.scanHintShown = true;
   ocrBtn.classList.add("attention");
-  setStatus(`Page ${n} is a scanned image with no text. Click "Recognize text" to make it searchable and copyable.`);
+  setStatus(`Page ${n} is a scanned image with no text. Click "Recognize text" in the toolbar to make it searchable and copyable.`);
 }
 
 /** Recognize every page without text in the active document, the current page first. */
@@ -312,7 +314,8 @@ async function runOcr() {
   if (!doc) return;
   const run = { doc, cancelled: false };
   ocrRun = run;
-  ocrBtn.textContent = "Stop OCR";
+  ocrBtn.setAttribute("aria-pressed", "true");
+  ocrBtn.title = "Stop recognizing text";
   ocrBtn.classList.remove("attention");
   const d = doc;
   const first = currentPage();
@@ -349,7 +352,8 @@ async function runOcr() {
     setStatus(`OCR failed: ${err}`);
   } finally {
     ocrRun = null;
-    ocrBtn.textContent = "Recognize text";
+    ocrBtn.setAttribute("aria-pressed", "false");
+    ocrBtn.title = OCR_TITLE;
     // Free the engine's memory (~100 MB) when no document needs it any more.
     if (!tabs.length) void stopOcr();
   }
@@ -473,9 +477,9 @@ async function share() {
   }
 }
 
-function toggleImageMenu(open = imageMenu.hidden) {
-  imageMenu.hidden = !open;
-  imageMenuBtn.setAttribute("aria-expanded", String(open));
+function toggleExportMenu(open = exportMenu.hidden) {
+  exportMenu.hidden = !open;
+  exportMenuBtn.setAttribute("aria-expanded", String(open));
 }
 
 // --- wiring -------------------------------------------------------------
@@ -505,11 +509,13 @@ $("zoom-in-btn").addEventListener("click", () => void zoom(1));
 $("zoom-out-btn").addEventListener("click", () => void zoom(-1));
 $("fit-btn").addEventListener("click", () => void fitWidth());
 ocrBtn.addEventListener("click", () => void runOcr());
-$("export-word-btn").addEventListener("click", () => void exportWord());
-imageMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleImageMenu(); });
-$("export-page-png").addEventListener("click", () => { toggleImageMenu(false); void exportCurrentPagePng(); });
-$("export-all-png").addEventListener("click", () => { toggleImageMenu(false); void exportAllPagesPng(); });
-document.addEventListener("click", () => toggleImageMenu(false));
+$("welcome-open").addEventListener("click", () => void pickAndOpen());
+$("find-btn").addEventListener("click", () => openFind());
+exportMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleExportMenu(); });
+$("export-word-btn").addEventListener("click", () => { toggleExportMenu(false); void exportWord(); });
+$("export-page-png").addEventListener("click", () => { toggleExportMenu(false); void exportCurrentPagePng(); });
+$("export-all-png").addEventListener("click", () => { toggleExportMenu(false); void exportAllPagesPng(); });
+document.addEventListener("click", () => toggleExportMenu(false));
 $("share-btn").addEventListener("click", () => void share());
 pageInput.addEventListener("change", () => goTo(Number(pageInput.value)));
 let saveTimer = 0;
@@ -522,7 +528,7 @@ viewer.addEventListener("scroll", () => {
 window.addEventListener("pagehide", saveActive);
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") toggleImageMenu(false);
+  if (e.key === "Escape") toggleExportMenu(false);
   if (e.ctrlKey && e.key.toLowerCase() === "w") { e.preventDefault(); if (active) void closeTab(active); return; }
   if (e.ctrlKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
     e.preventDefault();
@@ -548,7 +554,7 @@ void getCurrentWebview().onDragDropEvent((event) => {
   }
 });
 
-// Opened from Explorer (double-click, "Open with", or PDF Reader set as the
+// Opened from Explorer (double-click, "Open with", or this app set as the
 // default PDF app). The native side has already allowed reading that one file.
 // A PDF opened while the app is running arrives as an event; the PDF the app
 // was started with is picked up once here, after the listener is in place.
