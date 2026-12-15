@@ -74,3 +74,57 @@ describe("applyRedactions", () => {
     expect(px[(19) * 3]).toBe(180);
   });
 });
+
+describe("hidden copies and edge cases (review findings)", () => {
+  async function tricky() {
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([600, 800]);
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    const f = page.node.newFontDictionary("F", font.ref).decodeText();
+    // 1. Visible text with a hidden ActualText copy, and an invisible (OCR-style) text layer.
+    // 3. A wide letter whose middle falls just outside the area.
+    const content = [
+      `/Span <</ActualText (HIDDENCOPY)>> BDC BT /${f} 14 Tf 100 700 Td (XXXX) Tj ET EMC`,
+      `BT 3 Tr /${f} 14 Tf 100 650 Td (INVISIBLE) Tj ET`,
+      `BT /${f} 20 Tf 100 600 Td (W) Tj ET`,
+      `BT /${f} 14 Tf 300 700 Td (KEEPME) Tj ET`,
+    ].join("\n");
+    // 2. A grey picture whose soft mask draws a "signature" shape.
+    const px = new Uint8Array(10 * 10).fill(0);
+    const alpha = new Uint8Array(10 * 10).map((_, i) => (i % 3 === 0 ? 255 : 0));
+    const smask = pdf.context.register(pdf.context.flateStream(alpha, { Type: "XObject", Subtype: "Image", Width: 10, Height: 10, ColorSpace: "DeviceGray", BitsPerComponent: 8 }));
+    const img = pdf.context.register(pdf.context.flateStream(px, { Type: "XObject", Subtype: "Image", Width: 10, Height: 10, ColorSpace: "DeviceGray", BitsPerComponent: 8, SMask: smask }));
+    const im = page.node.newXObject("Sig", img).decodeText();
+    page.node.addContentStream(pdf.context.register(pdf.context.flateStream(`${content}\nq 100 0 0 100 100 300 cm /${im} Do Q`)));
+    // 4. A bookmark that names the secret.
+    const outline = pdf.context.register(pdf.context.obj({ Type: "Outlines", Count: 1 }));
+    const item = pdf.context.register(pdf.context.obj({ Title: "BOOKMARKSECRET", Parent: outline, Dest: [page.ref, PDFName.of("Fit")] }));
+    const o = pdf.context.lookup(outline) as unknown as { set: (k: PDFName, v: unknown) => void };
+    o.set(PDFName.of("First"), item); o.set(PDFName.of("Last"), item);
+    pdf.catalog.set(PDFName.of("Outlines"), outline);
+    pdf.catalog.set(PDFName.of("StructTreeRoot"), pdf.context.register(pdf.context.obj({ Type: "StructTreeRoot", Alt: "TAGSECRET" })));
+    return pdf.save();
+  }
+
+  it("leaves no hidden copy, mask outline, edge letter or bookmark", async () => {
+    const out = await applyRedactions(await tricky(), [
+      { page: 1, area: [95, 640, 200, 720] }, // the visible and invisible lines
+      { page: 1, area: [112, 590, 140, 625] }, // right part of the W only (its middle is at ~109.4)
+      { page: 1, area: [90, 290, 210, 410] }, // the whole picture
+    ], noJpeg);
+    const all = await everything(out.bytes);
+    for (const s of ["HIDDENCOPY", "INVISIBLE", "BOOKMARKSECRET", "TAGSECRET"]) expect(all).not.toContain(s);
+    expect(all).toContain("KEEPME");
+    const text = await texts(out.bytes);
+    expect(text).not.toContain("W");
+    expect(text).not.toContain("XXXX");
+
+    // The soft mask is solid under the area, so no outline shows through.
+    const pdf = await PDFDocument.load(out.bytes);
+    const masks = pdf.context.enumerateIndirectObjects().map(([, x]) => x)
+      .filter((x) => x instanceof PDFRawStream && x.dict.get(PDFName.of("Subtype"))?.toString() === "/Image" && x.dict.get(PDFName.of("SMask"))) as PDFRawStream[];
+    expect(masks.length).toBe(1);
+    const mask = pdf.context.lookup(masks[0].dict.get(PDFName.of("SMask"))) as PDFRawStream;
+    expect([...decodePDFRawStream(mask).decode()].every((v) => v === 255)).toBe(true);
+  });
+});

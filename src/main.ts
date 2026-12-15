@@ -756,7 +756,7 @@ async function applyRedactions() {
   const marks = tab.edits.annots.filter((a) => a.kind === "redact" && a.area);
   if (!marks.length) return setStatus("Nothing is marked yet: drag over something, or type a word and press Mark all.");
   const go = await ask(
-    `Black out ${marks.length} marked area${marks.length === 1 ? "" : "s"} for good?\n\nEverything under the boxes (text, parts of pictures, drawings, comments) is removed from the file, not just covered. Hidden information is removed too: title, author, attachments and sticky notes.\n\nThis saves a new redacted copy. ${tab.name} itself isn't changed.`,
+    `Black out ${marks.length} marked area${marks.length === 1 ? "" : "s"} for good?\n\nEverything under the boxes (text, parts of pictures, drawings, comments) is removed from the file, not just covered. Hidden information is removed too: title, author, bookmarks, attachments, sticky notes and hidden copies of the text.\n\nThis saves a new redacted copy. ${tab.name} itself isn't changed.`,
     { title: APP_NAME, kind: "warning", okLabel: "Redact and save copy…", cancelLabel: "Cancel" },
   );
   if (!go) return;

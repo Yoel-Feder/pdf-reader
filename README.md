@@ -30,7 +30,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Create (toolbar or welcome screen): a PDF from pictures (JPG, PNG, WebP, GIF, BMP; phone photos turned upright) and other PDFs, in any order; a Word document to PDF with Microsoft Word when installed (hidden, read only, macros off), or a simple built-in conversion for .docx | ✅ Done |
 | Smaller copy (Export > Smaller copy): pictures scaled down and saved as JPEG (three levels), unused leftovers removed; text untouched; original kept | ✅ Done |
 | Passwords: opens password-protected PDFs (asks for the password); Export > Protected copy (AES-256 password, optionally no printing / copying / changes); Export > Copy without password. Editing a protected PDF keeps it protected. Passwords are never stored | ✅ Done |
-| Redact (Edit > Redact, R): drag over text, pictures or drawings, or mark every match of a word, then Apply. The text is really removed (not covered), covered parts of pictures are blacked out in the picture itself, and hidden information (title/author, attachments, comments, scripts) is stripped. Saves a new copy and checks it afterwards | ✅ Done |
+| Redact (Edit > Redact, R): drag over text, pictures or drawings, or mark every match of a word, then Apply. The text is really removed (not covered), covered parts of pictures are blacked out in the picture itself, and hidden information (title/author, bookmarks, accessibility tags, hidden text copies, attachments, comments, scripts) is stripped. Saves a new copy and checks it afterwards | ✅ Done |
 
 **Not yet:** changing the existing text of a PDF.
 

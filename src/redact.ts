@@ -46,19 +46,38 @@ async function blackOut(pdf: PDFDocument, hit: ImageHit, rects: Rect[], decodeJp
   }
   const inv = invert(hit.ctm);
   if (!inv) return null;
-  for (const r of rects) {
-    // The area in the picture's own unit square, then in pixels (row 0 at the top).
+  // The areas in the picture's own unit square (0..1, v up).
+  const squares = rects.map((r) => {
     const corners = [[r.x0, r.y0], [r.x1, r.y0], [r.x0, r.y1], [r.x1, r.y1]].map(([x, y]) => [inv[0] * x + inv[2] * y + inv[4], inv[1] * x + inv[3] * y + inv[5]]);
     const us = corners.map((c) => c[0]), vs = corners.map((c) => c[1]);
+    return { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) };
+  });
+  /** Set the pixels under the areas (row 0 at the top) to `value`. */
+  const fill = (pixels: Uint8Array, w: number, h: number, c: number, value: number) => {
     const clamp = (v: number, hi: number) => Math.min(hi, Math.max(0, v));
-    const px0 = clamp(Math.floor(Math.min(...us) * width), width), px1 = clamp(Math.ceil(Math.max(...us) * width), width);
-    const py0 = clamp(Math.floor((1 - Math.max(...vs)) * height), height), py1 = clamp(Math.ceil((1 - Math.min(...vs)) * height), height);
-    if (px1 <= px0 || py1 <= py0) continue; // this area misses the picture
-    for (let y = py0; y < py1; y++) data.fill(0, (y * width + px0) * comps, (y * width + px1) * comps);
-  }
+    for (const q of squares) {
+      const px0 = clamp(Math.floor(q.u0 * w), w), px1 = clamp(Math.ceil(q.u1 * w), w);
+      const py0 = clamp(Math.floor((1 - q.v1) * h), h), py1 = clamp(Math.ceil((1 - q.v0) * h), h);
+      if (px1 <= px0 || py1 <= py0) continue; // this area misses the picture
+      for (let y = py0; y < py1; y++) pixels.fill(value, (y * w + px0) * c, (y * w + px1) * c);
+    }
+  };
+  fill(data, width, height, comps, 0);
   const extra: Record<string, unknown> = {};
-  const smask = stream.dict.get(PDFName.of("SMask"));
-  if (smask) extra.SMask = smask;
+  // A soft mask (transparency) would still show the outline of what was
+  // there, e.g. a signature: make it solid under the areas, or drop it.
+  const smaskObj = stream.dict.lookup(PDFName.of("SMask"));
+  if (smaskObj instanceof PDFRawStream) {
+    let mask;
+    try { mask = readPicture(smaskObj); } catch { mask = null; }
+    if (mask && mask.kind !== "jpeg" && mask.comps === 1) {
+      const alpha = mask.data.slice(0, mask.width * mask.height);
+      fill(alpha, mask.width, mask.height, 1, 255);
+      extra.SMask = pdf.context.register(pdf.context.flateStream(alpha, {
+        Type: "XObject", Subtype: "Image", Width: mask.width, Height: mask.height, ColorSpace: "DeviceGray", BitsPerComponent: 8,
+      } as Parameters<typeof pdf.context.flateStream>[1]));
+    }
+  }
   const out = pdf.context.flateStream(data, {
     Type: "XObject", Subtype: "Image", Width: width, Height: height,
     ColorSpace: comps === 1 ? "DeviceGray" : "DeviceRGB", BitsPerComponent: 8, ...extra,
@@ -104,7 +123,10 @@ function removeAnnotations(pdf: PDFDocument, page: PDFPage, rects: Rect[]) {
 function scrubDocument(pdf: PDFDocument) {
   delete pdf.context.trailerInfo.Info;
   const cat = pdf.catalog;
-  for (const key of ["Metadata", "PieceInfo", "OpenAction", "AA", "SpiderInfo"]) cat.delete(PDFName.of(key));
+  // Bookmark titles and the accessibility tags (with their alternate text)
+  // can repeat what was redacted, so the copy has neither.
+  for (const key of ["Metadata", "PieceInfo", "OpenAction", "AA", "SpiderInfo", "Outlines", "StructTreeRoot", "MarkInfo"]) cat.delete(PDFName.of(key));
+  if (cat.lookup(PDFName.of("PageMode"))?.toString() === "/UseOutlines") cat.delete(PDFName.of("PageMode"));
   const names = cat.lookup(PDFName.of("Names"));
   if (names instanceof PDFDict) {
     names.delete(PDFName.of("EmbeddedFiles"));
@@ -114,6 +136,7 @@ function scrubDocument(pdf: PDFDocument) {
     page.node.delete(PDFName.of("Thumb"));
     page.node.delete(PDFName.of("PieceInfo"));
     page.node.delete(PDFName.of("Metadata"));
+    page.node.delete(PDFName.of("StructParents"));
     const annots = page.node.lookup(PDFName.of("Annots"));
     if (!(annots instanceof PDFArray)) continue;
     for (let i = annots.size() - 1; i >= 0; i--) {
@@ -123,7 +146,11 @@ function scrubDocument(pdf: PDFDocument) {
       // Sticky notes, pop-ups and attachments go; visible marks (highlights,
       // drawings, links, form fields) stay, without their hidden comment text.
       if (["/Text", "/Popup", "/FileAttachment", "/Sound", "/Movie", "/Screen", "/RichMedia"].includes(sub)) annots.remove(i);
-      else for (const key of ["Contents", "RC", "Popup", "T"]) if (sub !== "/Widget" || key !== "T") a.delete(PDFName.of(key));
+      else {
+        for (const key of ["Contents", "RC", "Popup", "T", "StructParent"]) if (sub !== "/Widget" || key !== "T") a.delete(PDFName.of(key));
+        // Accessibility text of a form field, and the alternate field name.
+        if (sub === "/Widget") a.delete(PDFName.of("TU"));
+      }
     }
   }
 }
