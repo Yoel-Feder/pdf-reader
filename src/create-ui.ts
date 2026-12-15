@@ -149,7 +149,7 @@ async function fromWord() {
   const picked = await open({
     multiple: false,
     title: "Choose a Word document",
-    filters: [{ name: "Word documents", extensions: ["docx", "doc", "rtf", "odt"] }],
+    filters: [{ name: "Word documents", extensions: ["docx", "doc", "odt"] }],
   });
   if (typeof picked !== "string") return;
   const name = fileName(picked);
@@ -160,9 +160,16 @@ async function fromWord() {
       host.setStatus(`Converting ${name} with Microsoft Word…`);
       bytes = new Uint8Array(await invoke<ArrayBuffer>("word_to_pdf", { path: picked }));
     } catch (err) {
-      if (!String(err).includes("WORD_NOT_INSTALLED")) throw err;
-      if (!/\.docx$/i.test(name)) throw new Error("Microsoft Word isn't installed, and without it only .docx files can be converted");
-      host.setStatus(`Microsoft Word isn't installed, so ${name} is converted by Folio. The layout may differ a little from Word's.`);
+      const internet = String(err).includes("FROM_INTERNET");
+      if (!internet && !String(err).includes("WORD_NOT_INSTALLED")) throw err;
+      if (!/\.docx$/i.test(name)) {
+        throw new Error(internet
+          ? "it came from the internet, so Folio won't open it in Word behind the scenes. Open it in Word yourself and use File > Save As > PDF"
+          : "Microsoft Word isn't installed, and without it only .docx files can be converted");
+      }
+      host.setStatus(internet
+        ? `${name} came from the internet, so for safety Folio converts it itself instead of using Word. The layout may differ a little.`
+        : `Microsoft Word isn't installed, so ${name} is converted by Folio. The layout may differ a little from Word's.`);
       const [{ docxToPdf }, { windowsFont }] = await Promise.all([import("./docx-to-pdf"), import("./save-pdf")]);
       bytes = await docxToPdf(await readFile(picked), windowsFont);
     }
