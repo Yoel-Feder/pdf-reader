@@ -28,7 +28,13 @@ jobs:
       # Unit tests for the Rust side. The app embeds the built frontend, so build it first.
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: npm run tauri build
+      # Every build gets its own version number (0.1.<run number>), so the
+      # in-app updater can tell that a new build is newer than the installed one.
+      - name: Build the installer
+        shell: bash
+        run: |
+          echo "{\"version\": \"0.1.${{ github.run_number }}\"}" > ci-version.json
+          npm run tauri build -- --config ci-version.json
       - uses: actions/upload-artifact@v7
         with:
           name: pdf-reader-windows-installer
@@ -73,3 +79,151 @@ jobs:
             gh release create latest --target "$GITHUB_SHA" --title "Folio (latest)" --notes "$notes" --latest
           fi
           gh release upload latest PDF-Reader-Setup.exe PDF-Reader.msi --clobber
+
+  # After every build on main, sign the installer and publish it, with the
+  # update feed (latest.json), to the public releases-only repo
+  # Yoel-Feder/folio-releases. Installed copies of Folio check that feed and
+  # only install an update whose signature matches the public key built into
+  # the app (plugins.updater.pubkey in tauri.conf.json).
+  #
+  # Security:
+  # - The build job above never sees a secret. Only this job does, and only
+  #   on pushes to main (not pull requests).
+  # - The signing key and password are passed to the one step that signs.
+  # - RELEASES_TOKEN can only write to folio-releases; this job's own
+  #   GITHUB_TOKEN is read-only.
+  # - environment: release lets you lock these secrets to main in
+  #   Settings > Environments (see README, "Automatic updates").
+  publish-update:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    concurrency:
+      group: publish-update
+      cancel-in-progress: false
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+      RELEASES_REPO: Yoel-Feder/folio-releases
+    steps:
+      # Only the files needed to install the Tauri CLI at the exact version in
+      # the lockfile (npm checks every package against the lockfile's hashes).
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            package-lock.json
+            src-tauri/tauri.conf.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # --ignore-scripts: no package install scripts run in the job that signs.
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v7
+        with:
+          name: pdf-reader-windows-installer
+          path: bundle
+      - name: Sign the installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is missing, so no update was published."
+            exit 1
+          fi
+          exe="$(ls bundle/nsis/*_${VERSION}_*-setup.exe)"
+          cp "$exe" PDF-Reader-Setup.exe
+          cp "$(ls bundle/msi/*.msi | head -n 1)" PDF-Reader.msi
+          # --app-version binds the signature to this version, so an old
+          # signed installer can't be passed off as a newer one.
+          npx tauri signer sign --app-version "$VERSION" PDF-Reader-Setup.exe >/dev/null
+          test -s PDF-Reader-Setup.exe.sig
+      # Catch a key mix-up before publishing: the signature must come from the
+      # key whose public half is built into the app. (The app checks the full
+      # signature itself; this compares the key ids.)
+      - name: Check the signing key matches the app's public key
+        run: |
+          set -euo pipefail
+          key_id() { base64 -d | sed -n 2p | base64 -d | head -c 10 | tail -c 8 | od -An -tx1 | tr -d ' \n'; }
+          app_key="$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json | key_id)"
+          sig_key="$(key_id < PDF-Reader-Setup.exe.sig)"
+          if [ -z "$app_key" ] || [ "$app_key" != "$sig_key" ]; then
+            echo "::error::The signing key secret does not match the public key in tauri.conf.json."
+            exit 1
+          fi
+      - name: Write the update feed (latest.json)
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg version "$VERSION" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg notes "Folio $VERSION (commit ${GITHUB_SHA::7})" \
+            --arg sig "$(cat PDF-Reader-Setup.exe.sig)" \
+            --arg url "https://github.com/$RELEASES_REPO/releases/download/v$VERSION/PDF-Reader-Setup.exe" \
+            '{version: $version, notes: $notes, pub_date: $date,
+              platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' > latest.json
+          cat latest.json
+      # Anyone can check a download with: certutil -hashfile PDF-Reader-Setup.exe SHA256
+      # (Windows) or sha256sum -c SHA256SUMS.txt (Linux/macOS).
+      - name: Write checksums (SHA256SUMS.txt)
+        run: |
+          set -euo pipefail
+          sha256sum PDF-Reader-Setup.exe PDF-Reader.msi > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      # Made as a draft first and published once every file is uploaded, so
+      # "latest" never points at a release with missing files.
+      - name: Publish to folio-releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_REPO: ${{ env.RELEASES_REPO }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret RELEASES_TOKEN is missing, so no update was published."
+            exit 1
+          fi
+          tag="v$VERSION"
+          files=(PDF-Reader-Setup.exe PDF-Reader-Setup.exe.sig PDF-Reader.msi SHA256SUMS.txt latest.json)
+          notes="Folio $VERSION, built $(date -u '+%Y-%m-%d %H:%M UTC').
+
+          Download **PDF-Reader-Setup.exe** and run it to install Folio. Folio already installed? It updates itself and asks you first.
+
+          SHA-256 checksums are in **SHA256SUMS.txt**. Built by GitHub Actions from commit ${GITHUB_SHA::7}."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber   # re-run of the same build
+          else
+            gh release create "$tag" --draft --title "Folio $VERSION" --notes "$notes" "${files[@]}"
+          fi
+          gh release edit "$tag" --draft=false --latest
+
+  # Build provenance: a signed record from GitHub, kept in GitHub's public
+  # transparency log, saying which repository, commit and workflow built the
+  # installer. Anyone can check a download with:
+  #   gh attestation verify PDF-Reader-Setup.exe --repo Yoel-Feder/pdf-reader
+  # GitHub only offers this for public repositories (private ones need
+  # GitHub Enterprise Cloud), so it runs only once this repo is public.
+  # It gets no secrets: only permission to request the GitHub-signed identity.
+  attest:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: pdf-reader-windows-installer
+          path: bundle
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            bundle/nsis/*.exe
+            bundle/msi/*.msi
