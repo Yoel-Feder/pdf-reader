@@ -12,6 +12,7 @@ export async function renderTextLayer(
   page: PDFPageProxy,
   viewport: PageViewport,
   pageDiv: HTMLElement,
+  stillCurrent: () => boolean = () => true,
 ): Promise<HTMLElement[]> {
   // The text layer sizes itself from these custom properties (see text-layer.css).
   pageDiv.style.setProperty("--total-scale-factor", String(viewport.scale));
@@ -27,6 +28,7 @@ export async function renderTextLayer(
     viewport,
   });
   await layer.render();
+  if (!stillCurrent() || !pageDiv.isConnected) return [];
 
   // Ending a drag past the last line would otherwise select the whole page:
   // pdf.js's viewer uses this end-of-content block to catch the pointer.

@@ -5,6 +5,7 @@
 // document as a picture of the page so nothing is lost.
 
 import { APP_NAME } from "./brand";
+import { scaleWithinPixels } from "./raster";
 import {
   Document,
   ImageRun,
@@ -123,28 +124,26 @@ export interface PngImage {
 
 /** Render one page to a PNG at the given resolution (dots per inch). */
 export async function renderPagePng(page: PDFPageProxy, dpi = 150): Promise<PngImage> {
-  let scale = dpi / 72;
   const base = page.getViewport({ scale: 1 });
-  // Keep the canvas under ~40 megapixels so huge pages don't run out of memory.
-  const maxPixels = 40_000_000;
-  if (base.width * base.height * scale * scale > maxPixels) {
-    scale = Math.sqrt(maxPixels / (base.width * base.height));
-  }
-  const viewport = page.getViewport({ scale });
+  // Cap huge pages, then drop the bitmap before the caller keeps the PNG bytes.
+  const viewport = page.getViewport({ scale: scaleWithinPixels(base.width, base.height, dpi / 72) });
   const canvas = document.createElement("canvas");
-  canvas.width = Math.floor(viewport.width);
-  canvas.height = Math.floor(viewport.height);
-  const ctx = canvas.getContext("2d")!;
-  // PDFs assume white paper; without this, PNGs get a transparent background.
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not encode PNG"))), "image/png"),
-  );
-  const data = new Uint8Array(await blob.arrayBuffer());
-  canvas.width = canvas.height = 0; // free the canvas memory now
-  return { data, width: viewport.width, height: viewport.height };
+  try {
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    const ctx = canvas.getContext("2d")!;
+    // PDFs assume white paper; without this, PNGs get a transparent background.
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not encode PNG"))), "image/png"),
+    );
+    const data = new Uint8Array(await blob.arrayBuffer());
+    return { data, width: viewport.width, height: viewport.height };
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
 }
 
 type Progress = (page: number, total: number) => void;
@@ -174,7 +173,8 @@ export async function pdfToDocx(
     const pageParas: IParagraphOptions[] = [];
 
     if (paras.length === 0) {
-      // No text (scanned page or drawing): keep it as a picture.
+      // No text (scanned page or drawing): keep it as a picture. The renderer
+      // caps the page and frees its canvas before this stores the PNG bytes.
       const img = await renderPng(page);
       const fit = Math.min(textWidthPx / img.width, textHeightPx / img.height, 1);
       pageParas.push({

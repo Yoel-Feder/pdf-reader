@@ -100,9 +100,9 @@ async function buildThumbs(d: PDFDocumentProxy, gen: number) {
   thumbObserver = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        thumbObserver?.unobserve(e.target);
-        void renderThumb(d, gen, e.target as HTMLElement);
+        const item = e.target as HTMLElement;
+        if (e.isIntersecting) void renderThumb(d, gen, item);
+        else releaseThumb(item);
       }
     },
     { root: thumbsEl, rootMargin: "300px 0px" },
@@ -131,9 +131,22 @@ async function buildThumbs(d: PDFDocumentProxy, gen: number) {
   markCurrentPage();
 }
 
+let thumbSeq = 0;
+
+/** Drop a thumbnail bitmap once it scrolls out of the sidebar. */
+function releaseThumb(item: HTMLElement) {
+  item.dataset.paint = "";
+  const canvas = item.querySelector("canvas");
+  if (!canvas) return;
+  canvas.width = canvas.height = 0;
+  canvas.remove();
+}
+
 async function renderThumb(d: PDFDocumentProxy, gen: number, item: HTMLElement) {
+  const token = String(++thumbSeq);
+  item.dataset.paint = token;
   const page = await d.getPage(Number(item.dataset.page));
-  if (gen !== generation) return;
+  if (gen !== generation || item.dataset.paint !== token) return;
   const base = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: THUMB_WIDTH / base.width });
   const dpr = window.devicePixelRatio || 1;
@@ -150,9 +163,14 @@ async function renderThumb(d: PDFDocumentProxy, gen: number, item: HTMLElement) 
       transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
     }).promise;
   } catch {
+    canvas.width = canvas.height = 0;
     return; // document closed while rendering
   }
-  if (gen === generation) box.replaceChildren(canvas);
+  if (gen !== generation || item.dataset.paint !== token) {
+    canvas.width = canvas.height = 0;
+    return;
+  }
+  box.replaceChildren(canvas);
 }
 
 // --- moving pages by dragging their thumbnails (while editing) --------------

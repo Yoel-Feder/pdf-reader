@@ -37,12 +37,14 @@ export async function renderFormLayer(
   viewport: PageViewport,
   div: HTMLElement,
   annotationCanvasMap: Map<string, HTMLCanvasElement>,
+  stillCurrent: () => boolean = () => true,
 ) {
   const annotations = (await page.getAnnotations({ intent: "display" })).filter(
     (a: { subtype: string }) => a.subtype !== "Link",
   );
-  if (!annotations.length || !div.isConnected) return;
+  if (!annotations.length || !div.isConnected || !stillCurrent()) return;
   const { AnnotationLayer } = await loadPdfjs();
+  if (!stillCurrent() || !div.isConnected) return;
   const layerDiv = document.createElement("div");
   layerDiv.className = "annotationLayer";
   div.append(layerDiv);
@@ -58,20 +60,24 @@ export async function renderFormLayer(
     linkService: noLinks,
     annotationStorage: doc.annotationStorage,
   });
-  await layer.render({
-    div: layerDiv,
-    page,
-    viewport: viewport.clone({ dontFlip: true }),
-    annotations,
-    linkService: noLinks as never,
-    annotationStorage: doc.annotationStorage,
-    renderForms: true,
-    imageResourcesPath: "",
-    enableScripting: false,
-    hasJSActions: false,
-    fieldObjects: null,
-    annotationCanvasMap,
-  });
+  try {
+    await layer.render({
+      div: layerDiv,
+      page,
+      viewport: viewport.clone({ dontFlip: true }),
+      annotations,
+      linkService: noLinks as never,
+      annotationStorage: doc.annotationStorage,
+      renderForms: true,
+      imageResourcesPath: "",
+      enableScripting: false,
+      hasJSActions: false,
+      fieldObjects: null,
+      annotationCanvasMap,
+    });
+  } finally {
+    if (!stillCurrent()) layerDiv.remove();
+  }
 }
 
 /** True if form fields were filled in or changed since the document was opened. */
