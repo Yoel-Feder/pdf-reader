@@ -12,7 +12,7 @@ import { fontFile, type FontChoice } from "./text-edit";
 
 // --- right-to-left text ----------------------------------------------------------
 
-const RTL_CHAR = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
+export const RTL_CHAR = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 const LTR_CHAR = /[\p{L}\p{N}]/u;
 
 /**
@@ -58,7 +58,7 @@ const STANDARD_FALLBACK: Record<string, StandardFonts[]> = {
   mono: [StandardFonts.Courier, StandardFonts.CourierBold, StandardFonts.CourierOblique, StandardFonts.CourierBoldOblique],
 };
 
-class Fonts {
+export class Fonts {
   private cache = new Map<string, Promise<PDFFont | null>>();
   private parsed = new Map<string, { hasGlyphForCodePoint(cp: number): boolean } | null>();
 

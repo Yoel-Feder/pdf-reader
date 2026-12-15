@@ -18,6 +18,7 @@ import { Edits, editsChanged, initAnnotate, isEditing, renderAnnotLayer, setAnno
 import type { PageOp } from "./save-pdf";
 import { formsChanged, renderFormLayer } from "./forms";
 import { initSign } from "./sign";
+import { initCreate } from "./create-ui";
 import {
   allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
   type ReadingPosition,
@@ -830,6 +831,7 @@ function print() {
 initSearch({ viewer, goTo });
 initSidebar({ viewer, goTo, currentPage, getScale: () => scale, movePage: (a, b) => void movePage(a, b), canMovePages: isEditing });
 initRecent((path) => void openRecent(path));
+initCreate({ openPath, setStatus });
 initView();
 initSign();
 initAnnotate({
