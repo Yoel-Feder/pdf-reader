@@ -1,3 +1,4 @@
+import "@fontsource/nunito/latin-800.css"; // brand font (Coral package), bundled so it works offline
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { invoke } from "@tauri-apps/api/core";
