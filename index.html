@@ -39,6 +39,7 @@
       </span>
       <span class="spacer"></span>
       <button id="find-btn" class="icon" title="Find in document (Ctrl+F)" aria-label="Find" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button>
+      <button id="compare-btn" class="icon" title="Compare with another PDF: see what changed" aria-label="Compare" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><path d="M5.5 9h2M5.5 12h2M16.5 9h2M16.5 12h2M16.5 15h2"/></svg></button>
       <button id="ocr-btn" class="icon" title="Recognize text in scanned pages (OCR), so it can be selected, copied and searched" aria-label="Recognize text" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9h8M12 9v7"/></svg></button>
       <span class="dropdown-wrap">
         <button id="theme-btn" class="icon" title="Light or dark theme (Ctrl+Shift+D)" aria-label="Theme" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button>
@@ -183,6 +184,29 @@
         <span class="spacer"></span>
         <button id="create-cancel" class="soft">Cancel</button>
         <button id="create-go" class="primary" disabled>Create PDF</button>
+      </div>
+    </dialog>
+    <dialog id="compare-view" aria-labelledby="compare-title">
+      <div class="cmp-head">
+        <h2 id="compare-title">Compare</h2>
+        <span id="compare-summary" class="cmp-summary" aria-live="polite"></span>
+        <span class="spacer"></span>
+        <label class="cmp-sync"><input id="compare-sync" type="checkbox" checked /> Scroll together</label>
+        <button id="compare-prev" class="soft" title="Previous difference (Shift+F8)">&uarr; Previous</button>
+        <span id="compare-pos" class="cmp-pos"></span>
+        <button id="compare-next" class="soft" title="Next difference (F8)">Next &darr;</button>
+        <form method="dialog"><button class="primary">Close</button></form>
+      </div>
+      <div class="cmp-body">
+        <ol id="compare-list" class="cmp-list" aria-label="Differences"></ol>
+        <section class="cmp-side">
+          <div class="cmp-name"><span class="cmp-key old"></span><span id="compare-left-name"></span></div>
+          <div id="compare-left" class="cmp-pane"></div>
+        </section>
+        <section class="cmp-side">
+          <div class="cmp-name"><span class="cmp-key new"></span><span id="compare-right-name"></span></div>
+          <div id="compare-right" class="cmp-pane"></div>
+        </section>
       </div>
     </dialog>
     <dialog id="compress-dialog" aria-labelledby="compress-title">
