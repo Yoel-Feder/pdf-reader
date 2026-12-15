@@ -1,5 +1,5 @@
 import {
-  PDFDocument, PDFHexString, PDFName, PDFString, concatTransformationMatrix, drawObject,
+  PDFDocument, PDFHexString, PDFName, PDFString, concatTransformationMatrix, degrees, drawObject,
   popGraphicsState, pushGraphicsState, type PDFRef,
 } from "@cantoo/pdf-lib";
 import type { Annot, Pt, Rgb } from "./annotate";
@@ -167,4 +167,59 @@ function writeAnnot(pdf: PDFDocument, a: Annot): PDFRef | null {
     }));
   }
   return null;
+}
+
+// --- page tools ----------------------------------------------------------------
+
+/** How old page numbers (1-based) map to new ones after a page change; null = deleted. */
+export type PageMap = (page: number) => number | null;
+
+export type PageOp =
+  | { kind: "rotate"; pages: number[]; by: 90 | -90 }
+  | { kind: "delete"; page: number }
+  | { kind: "move"; from: number; to: number }
+  | { kind: "insert"; after: number; bytes: Uint8Array };
+
+/** Apply a page change to the PDF in `bytes`. Returns the new file and the page map. */
+export async function changePages(bytes: Uint8Array, op: PageOp): Promise<{ bytes: Uint8Array; map: PageMap; added?: number }> {
+  const pdf = await loadForEditing(bytes);
+  let map: PageMap = (n) => n;
+  let added: number | undefined;
+  switch (op.kind) {
+    case "rotate":
+      for (const n of op.pages) {
+        const page = pdf.getPage(n - 1);
+        page.setRotation(degrees((((page.getRotation().angle + op.by) % 360) + 360) % 360));
+      }
+      break;
+    case "delete":
+      if (pdf.getPageCount() <= 1) throw new Error("a PDF needs at least one page");
+      pdf.removePage(op.page - 1);
+      map = (n) => (n === op.page ? null : n > op.page ? n - 1 : n);
+      break;
+    case "move": {
+      const count = pdf.getPageCount();
+      const to = Math.min(Math.max(op.to, 1), count);
+      if (to === op.from) break;
+      const page = pdf.getPage(op.from - 1);
+      pdf.removePage(op.from - 1);
+      // removePage also deletes the page object; put it back before re-inserting.
+      pdf.context.assign(page.ref, page.node);
+      pdf.insertPage(to - 1, page);
+      const order = Array.from({ length: count }, (_, i) => i + 1);
+      order.splice(op.from - 1, 1);
+      order.splice(to - 1, 0, op.from);
+      map = (n) => order.indexOf(n) + 1;
+      break;
+    }
+    case "insert": {
+      const other = await loadForEditing(op.bytes);
+      const pages = await pdf.copyPages(other, other.getPageIndices());
+      pages.forEach((p, i) => pdf.insertPage(op.after + i, p));
+      added = pages.length;
+      map = (n) => (n > op.after ? n + pages.length : n);
+      break;
+    }
+  }
+  return { bytes: await pdf.save({ useObjectStreams: true }), map, added };
 }

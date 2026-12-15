@@ -84,3 +84,10 @@
     top: 0;
   }
 }
+
+/* Rotated pages: pdf.js lays text and form layers out unrotated and marks
+   them with the page's rotation; turn them to match the drawn page.
+   From pdfjs-dist/web/pdf_viewer.css. */
+:is(.textLayer, .annotationLayer)[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+:is(.textLayer, .annotationLayer)[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+:is(.textLayer, .annotationLayer)[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
