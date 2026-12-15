@@ -61,6 +61,11 @@ How it stays safe:
 
 How a release happens (`.github/workflows/windows-build.yml`): each build gets version `0.1.<run number>`. On a push to `main`, the `publish-update` job signs the installer, checks the signing key matches the app's public key, writes `latest.json`, and publishes release `v0.1.<n>` to folio-releases with `PDF-Reader-Setup.exe`, its `.sig`, the `.msi` and `latest.json`. Pull request builds never see the secrets.
 
+Check a download yourself:
+
+- **Checksum:** every release has `SHA256SUMS.txt`. On Windows run `certutil -hashfile PDF-Reader-Setup.exe SHA256` and compare.
+- **Build provenance** (once this repo is public): `gh attestation verify PDF-Reader-Setup.exe --repo Yoel-Feder/pdf-reader` proves the file was built by this repo's GitHub Actions workflow, and shows from which commit.
+
 Secrets it uses: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `RELEASES_TOKEN`. Recommended: move them into the `release` environment (Settings > Environments > release, Deployment branches: only `main`), so that only builds of `main` can ever read them. **Keep a backup of the private key and its password.** Without them, installed copies can't be updated any more.
 
 ## Make it your default PDF app

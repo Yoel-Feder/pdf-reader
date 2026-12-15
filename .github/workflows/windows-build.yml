@@ -169,6 +169,13 @@ jobs:
             '{version: $version, notes: $notes, pub_date: $date,
               platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' > latest.json
           cat latest.json
+      # Anyone can check a download with: certutil -hashfile PDF-Reader-Setup.exe SHA256
+      # (Windows) or sha256sum -c SHA256SUMS.txt (Linux/macOS).
+      - name: Write checksums (SHA256SUMS.txt)
+        run: |
+          set -euo pipefail
+          sha256sum PDF-Reader-Setup.exe PDF-Reader.msi > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       # Made as a draft first and published once every file is uploaded, so
       # "latest" never points at a release with missing files.
       - name: Publish to folio-releases
@@ -182,13 +189,41 @@ jobs:
             exit 1
           fi
           tag="v$VERSION"
-          files=(PDF-Reader-Setup.exe PDF-Reader-Setup.exe.sig PDF-Reader.msi latest.json)
+          files=(PDF-Reader-Setup.exe PDF-Reader-Setup.exe.sig PDF-Reader.msi SHA256SUMS.txt latest.json)
           notes="Folio $VERSION, built $(date -u '+%Y-%m-%d %H:%M UTC').
 
-          Download **PDF-Reader-Setup.exe** and run it to install Folio. Folio already installed? It updates itself and asks you first."
+          Download **PDF-Reader-Setup.exe** and run it to install Folio. Folio already installed? It updates itself and asks you first.
+
+          SHA-256 checksums are in **SHA256SUMS.txt**. Built by GitHub Actions from commit ${GITHUB_SHA::7}."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber   # re-run of the same build
           else
             gh release create "$tag" --draft --title "Folio $VERSION" --notes "$notes" "${files[@]}"
           fi
           gh release edit "$tag" --draft=false --latest
+
+  # Build provenance: a signed record from GitHub, kept in GitHub's public
+  # transparency log, saying which repository, commit and workflow built the
+  # installer. Anyone can check a download with:
+  #   gh attestation verify PDF-Reader-Setup.exe --repo Yoel-Feder/pdf-reader
+  # GitHub only offers this for public repositories (private ones need
+  # GitHub Enterprise Cloud), so it runs only once this repo is public.
+  # It gets no secrets: only permission to request the GitHub-signed identity.
+  attest:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: pdf-reader-windows-installer
+          path: bundle
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            bundle/nsis/*.exe
+            bundle/msi/*.msi
