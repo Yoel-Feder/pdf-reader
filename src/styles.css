@@ -407,3 +407,13 @@ body.editing .thumb { cursor: grab; }
 .check { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 14px; }
 .form-error { margin: 8px 0 0; color: #c62828; font-size: 13px; }
 .form-error[hidden] { display: none; }
+
+/* Redaction marks: outlined until applied */
+.redact-mark { fill: rgba(20, 20, 20, 0.28); stroke: #d32f2f; stroke-width: 1.5; stroke-dasharray: 5 3; }
+#pages[data-tool="redact"] .page { cursor: crosshair; }
+#pages[data-tool="redact"] .textLayer { pointer-events: none; }
+#pages[data-tool="redact"] .annotationLayer * { pointer-events: none !important; }
+.redact-tools { display: inline-flex; align-items: center; gap: 6px; }
+.redact-tools[hidden] { display: none; }
+#redact-term { height: 30px; width: 160px; padding: 0 8px; font: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.redact-tools button { height: 30px; padding: 0 12px; }
