@@ -1,4 +1,7 @@
-import { PDFDocument, PDFHexString, PDFName, PDFString, type PDFRef } from "@cantoo/pdf-lib";
+import {
+  PDFDocument, PDFHexString, PDFName, PDFString, concatTransformationMatrix, drawObject,
+  popGraphicsState, pushGraphicsState, type PDFRef,
+} from "@cantoo/pdf-lib";
 import type { Annot, Pt, Rgb } from "./annotate";
 
 /** A PDF dictionary written as a plain object (what pdf-lib's context.obj takes). */
@@ -28,6 +31,7 @@ export async function loadForEditing(bytes: Uint8Array): Promise<PDFDocument> {
 export async function buildPdf(bytes: Uint8Array, annots: Annot[]): Promise<Uint8Array> {
   const pdf = await loadForEditing(bytes);
   addAnnotations(pdf, annots);
+  await drawImages(pdf, annots);
   return pdf.save({ useObjectStreams: true });
 }
 
@@ -39,6 +43,37 @@ export function addAnnotations(pdf: PDFDocument, annots: Annot[]) {
     const ref = writeAnnot(pdf, a);
     if (ref) page.node.addAnnot(ref);
   }
+}
+
+/**
+ * Signatures and typed text are drawn into the page itself (flattened), as
+ * Adobe's Fill & Sign does, so they cannot be lifted off as a loose object.
+ */
+export async function drawImages(pdf: PDFDocument, annots: Annot[]) {
+  const pages = pdf.getPages();
+  for (const a of annots) {
+    const page = pages[a.page - 1];
+    if (a.kind !== "image" || !a.box || !a.src || !page) continue;
+    const img = await pdf.embedPng(dataUrlBytes(a.src));
+    const name = page.node.newXObject("Img", img.ref);
+    // Map the image's unit square onto its corners: x along the top edge,
+    // y from the bottom-left corner up to the top-left one.
+    const [tl, tr, bl] = a.box;
+    page.pushOperators(
+      pushGraphicsState(),
+      concatTransformationMatrix(tr[0] - tl[0], tr[1] - tl[1], tl[0] - bl[0], tl[1] - bl[1], bl[0], bl[1]),
+      drawObject(name),
+      popGraphicsState(),
+    );
+  }
+}
+
+function dataUrlBytes(url: string): Uint8Array {
+  const b64 = url.slice(url.indexOf(",") + 1);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 const n = (v: number) => {

@@ -1,4 +1,5 @@
 import type { PageViewport } from "pdfjs-dist";
+import { askSignature, renderText, type InkImage } from "./sign";
 
 /**
  * Annotations drawn on top of the pages: highlight, underline, sticky notes
@@ -12,12 +13,12 @@ import type { PageViewport } from "pdfjs-dist";
 
 export type Pt = [number, number];
 export type Rgb = [number, number, number];
-export type Tool = "select" | "highlight" | "underline" | "note" | "ink";
+export type Tool = "select" | "highlight" | "underline" | "note" | "ink" | "text" | "sign";
 
 export interface Annot {
   id: number;
   page: number; // 1-based
-  kind: "highlight" | "underline" | "note" | "ink";
+  kind: "highlight" | "underline" | "note" | "ink" | "image";
   color: Rgb;
   /** highlight/underline: one quad per line, corners as seen on screen: upper-left, upper-right, lower-left, lower-right. */
   quads?: Pt[][];
@@ -29,6 +30,14 @@ export interface Annot {
   width?: number;
   /** The note text, or a comment on a highlight / drawing. */
   text?: string;
+  /** image: corners as seen on screen (upper-left, upper-right, lower-left), so it can be placed on rotated pages too. */
+  box?: Pt[];
+  /** image: PNG data URL. */
+  src?: string;
+  /** image made from typed text: the text and its size in points, to edit it again. */
+  typed?: { text: string; size: number };
+  /** image: a signature (flattened into the page when saved). */
+  signature?: boolean;
 }
 
 /** The unsaved annotations of one document, with undo and redo. */
@@ -87,7 +96,11 @@ export const PALETTE: { name: string; rgb: Rgb }[] = [
   { name: "Red", rgb: [0.9, 0.18, 0.15] },
   { name: "Black", rgb: [0.1, 0.1, 0.12] },
 ];
-const DEFAULT_COLOR: Record<Exclude<Tool, "select">, number> = { highlight: 0, underline: 4, note: 0, ink: 4 };
+const DEFAULT_COLOR: Record<Exclude<Tool, "select">, number> = { highlight: 0, underline: 4, note: 0, ink: 4, text: 5, sign: 5 };
+const TEXT_FONT = `"Segoe UI", Arial, sans-serif`;
+const TEXT_SIZE = 11; // points
+const TEXT_RES = 4; // pixels per point in the saved image of typed text
+const SIGN_WIDTH = 150; // points, the size a new signature is placed at
 const NOTE_SIZE = 20; // points
 const INK_WIDTH = 2; // points
 
@@ -97,6 +110,8 @@ const HINTS: Record<Tool, string> = {
   underline: "Select text to underline it.",
   note: "Click on the page to add a sticky note.",
   ink: "Draw on the page with the mouse or a pen.",
+  text: "Click on the page to type, for example to fill in a form without fields.",
+  sign: "Click on the page where the signature goes.",
 };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -112,6 +127,8 @@ let selectedId: number | null = null;
 let pop: HTMLDivElement | null = null;
 /** The pointer press that closed a popover; it should do nothing else. */
 let closingPress: PointerEvent | null = null;
+/** The signature waiting to be placed with the Sign tool. */
+let pendingSignature: InkImage | null = null;
 
 const editBtn = $<HTMLButtonElement>("edit-btn");
 const editBar = $<HTMLElement>("edit-bar");
@@ -125,7 +142,7 @@ export function initAnnotate(h: Host) {
   host = h;
   editBtn.addEventListener("click", () => setEditing(!editing));
   $("edit-close").addEventListener("click", () => setEditing(false));
-  for (const b of toolButtons) b.addEventListener("click", () => setTool(b.dataset.tool as Tool));
+  for (const b of toolButtons) b.addEventListener("click", () => void setTool(b.dataset.tool as Tool));
   undoBtn.addEventListener("click", () => undo());
   redoBtn.addEventListener("click", () => redo());
   for (const [i, c] of PALETTE.entries()) {
@@ -135,7 +152,7 @@ export function initAnnotate(h: Host) {
     b.setAttribute("aria-label", c.name);
     b.style.setProperty("--c", css(c.rgb));
     b.addEventListener("click", () => {
-      if (tool !== "select") colorIndex[tool] = i;
+      if (tool !== "select" && tool !== "sign") colorIndex[tool] = i;
       updateBar();
     });
     swatchesEl.append(b);
@@ -145,6 +162,11 @@ export function initAnnotate(h: Host) {
     if (editing && (tool === "highlight" || tool === "underline")) setTimeout(markSelection, 0);
   });
   h.pagesEl.addEventListener("pointerdown", onPagePointerDown);
+  h.pagesEl.addEventListener("dblclick", (e) => {
+    const id = (e.target as Element).closest?.<SVGGElement>("[data-annot]")?.dataset.annot;
+    const a = editing ? edits?.annots.find((x) => String(x.id) === id) : undefined;
+    if (a?.typed) editTypedText(a);
+  });
   document.addEventListener("pointerdown", (e) => {
     if (pop && !pop.contains(e.target as Node) && !(e.target as Element).closest?.("[data-annot]")) {
       closePopover();
@@ -173,11 +195,16 @@ function setEditing(on: boolean) {
   editBtn.setAttribute("aria-pressed", String(editing));
   document.body.classList.toggle("editing", editing);
   if (!editing) closePopover();
-  setTool(editing ? (tool === "select" ? "highlight" : tool) : "select");
+  void setTool(editing ? (tool === "select" || tool === "sign" ? "highlight" : tool) : "select");
   window.dispatchEvent(new Event("resize")); // the page area changed height
 }
 
-function setTool(t: Tool) {
+async function setTool(t: Tool) {
+  if (t === "sign" && editing) {
+    const sig = await askSignature();
+    if (!sig) return;
+    pendingSignature = sig;
+  }
   tool = t;
   closePopover();
   for (const b of toolButtons) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
@@ -187,15 +214,15 @@ function setTool(t: Tool) {
 
 function updateBar() {
   hintEl.textContent = HINTS[tool];
-  const current = tool === "select" ? -1 : colorIndex[tool];
-  swatchesEl.hidden = tool === "select";
+  const current = tool === "select" || tool === "sign" ? -1 : colorIndex[tool];
+  swatchesEl.hidden = current < 0;
   [...swatchesEl.children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === current)));
   undoBtn.disabled = !edits?.canUndo;
   redoBtn.disabled = !edits?.canRedo;
 }
 
 function currentColor(): Rgb {
-  return PALETTE[tool === "select" ? 0 : colorIndex[tool]].rgb;
+  return PALETTE[tool === "select" || tool === "sign" ? 0 : colorIndex[tool]].rgb;
 }
 
 function changed(pages: Iterable<number>) {
@@ -288,6 +315,15 @@ function drawAnnot(g: SVGGElement, a: Annot, vp: PageViewport) {
     for (const s of a.strokes ?? []) {
       g.append(el("polyline", { points: pts(s.map((p) => toView(vp, p))), stroke: color, "stroke-width": (a.width ?? INK_WIDTH) * vp.scale, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }));
     }
+  } else if (a.kind === "image" && a.box && a.src) {
+    const r = imageRect(a, vp);
+    g.append(el("image", { href: a.src, x: r.x, y: r.y, width: r.w, height: r.h, preserveAspectRatio: "none" }));
+    if (a.id === selectedId) {
+      g.append(el("rect", { x: r.x, y: r.y, width: r.w, height: r.h, class: "frame" }));
+      g.append(el("rect", { x: r.x + r.w - 6, y: r.y + r.h - 6, width: 12, height: 12, class: "handle" }));
+    } else {
+      g.append(el("rect", { x: r.x, y: r.y, width: r.w, height: r.h, class: "hit", fill: "transparent" }));
+    }
   } else if (a.kind === "note" && a.at) {
     const [x, y] = toView(vp, a.at);
     const s = NOTE_SIZE * vp.scale;
@@ -303,6 +339,17 @@ function drawAnnot(g: SVGGElement, a: Annot, vp: PageViewport) {
       g.append(tip);
     }
   }
+}
+
+/** Where an image sits on screen, from its corners. */
+function imageRect(a: Annot, vp: PageViewport) {
+  const [tl, tr, bl] = a.box!.map((p) => toView(vp, p));
+  return { x: tl[0], y: tl[1], w: tr[0] - tl[0], h: bl[1] - tl[1] };
+}
+
+/** The corners (in PDF space) of a box drawn on screen at x, y with size w x h. */
+function screenBox(vp: PageViewport, x: number, y: number, w: number, h: number): Pt[] {
+  return [[x, y], [x + w, y], [x, y + h]].map(([px, py]) => vp.convertToPdfPoint(px, py) as Pt);
 }
 
 /** How far up from the bottom of a line the underline sits (0..1). */
@@ -380,11 +427,15 @@ function onPagePointerDown(e: PointerEvent) {
   const hit = target.closest?.<SVGGElement>("[data-annot]");
   if (hit && tool !== "ink") {
     e.preventDefault();
-    select(Number(hit.dataset.annot));
+    const id = Number(hit.dataset.annot);
+    const a = edits.annots.find((x) => x.id === id);
+    if (a?.kind === "image") dragImage(e, a, target.classList.contains("handle"));
+    else select(id);
     return;
   }
   const div = target.closest?.<HTMLElement>(".page");
-  if (!div || (tool !== "note" && tool !== "ink")) return;
+  if (!div || !["note", "ink", "text", "sign"].includes(tool)) return;
+  if (target.closest(".annotationLayer section, .text-edit")) return; // a form field
   const n = Number(div.dataset.page);
   const vp = viewports.get(n);
   if (!vp) return;
@@ -393,6 +444,24 @@ function onPagePointerDown(e: PointerEvent) {
     const r = div.getBoundingClientRect();
     return [ev.clientX - r.left, ev.clientY - r.top];
   };
+  if (tool === "text") {
+    const [x, y] = local(e);
+    editText(n, div, vp, x, y - TEXT_SIZE * vp.scale * 0.7, null);
+    return;
+  }
+  if (tool === "sign") {
+    const sig = pendingSignature;
+    if (!sig) return void setTool("select");
+    const [x, y] = local(e);
+    const w = SIGN_WIDTH * vp.scale;
+    const h = (w * sig.height) / sig.width;
+    // The click is the middle of the signature's baseline area.
+    const a = edits.add({ page: n, kind: "image", color: [0, 0, 0], src: sig.src, signature: true, box: screenBox(vp, x - w / 2, y - h / 2, w, h) });
+    changed([n]);
+    void setTool("select");
+    select(a.id);
+    return;
+  }
   if (tool === "note") {
     const [x, y] = local(e);
     const a = edits.add({ page: n, kind: "note", color: currentColor(), at: vp.convertToPdfPoint(x, y) as Pt, text: "" });
@@ -426,6 +495,125 @@ function onPagePointerDown(e: PointerEvent) {
   svg.addEventListener("pointermove", move);
   svg.addEventListener("pointerup", up);
   svg.addEventListener("pointercancel", up);
+}
+
+// --- typed text and images ---------------------------------------------------
+
+/**
+ * Type text on the page at (x, y) in page pixels. When done it is kept as a
+ * picture of the text, so any language and the Windows fonts work, and it can
+ * be edited again with a double-click.
+ */
+function editText(n: number, div: HTMLElement, vp: PageViewport, x: number, y: number, existing: Annot | null) {
+  closePopover();
+  const size = existing?.typed?.size ?? TEXT_SIZE;
+  const color = existing?.color ?? currentColor();
+  const box = document.createElement("textarea");
+  box.className = "text-edit";
+  box.value = existing?.typed?.text ?? "";
+  box.rows = Math.max(1, box.value.split("\n").length);
+  box.style.left = `${x}px`;
+  box.style.top = `${y}px`;
+  box.style.fontSize = `${size * vp.scale}px`;
+  box.style.color = css(color);
+  box.style.fontFamily = TEXT_FONT;
+  box.dir = "auto";
+  box.placeholder = "Type here";
+  const fit = () => {
+    box.style.width = "0";
+    box.style.width = `${Math.max(box.scrollWidth + 4, 40)}px`;
+    box.rows = Math.max(1, box.value.split("\n").length);
+  };
+  let done = false;
+  const commit = () => {
+    if (done) return;
+    done = true;
+    box.remove();
+    if (!edits) return;
+    const text = box.value.replace(/\s+$/, "");
+    if (existing) {
+      if (text === existing.typed?.text) return;
+      if (!text) { edits.remove(existing.id); changed([n]); return; }
+    }
+    const img = renderText(text, { font: TEXT_FONT, size: size * TEXT_RES, color: css(color) });
+    if (!img) return;
+    const w = (img.width / TEXT_RES) * vp.scale;
+    const h = (img.height / TEXT_RES) * vp.scale;
+    // Keep the text where it was typed: the picture has a small margin.
+    const m = (size * TEXT_RES * 0.15 / TEXT_RES) * vp.scale;
+    const boxPts = screenBox(vp, x - m + 3, y - m / 2 + 2, w, h);
+    if (existing) {
+      edits.checkpoint();
+      Object.assign(existing, { src: img.src, box: boxPts, typed: { text, size } });
+      changed([n]);
+    } else {
+      edits.add({ page: n, kind: "image", color, src: img.src, box: boxPts, typed: { text, size } });
+      changed([n]);
+    }
+  };
+  box.addEventListener("input", fit);
+  box.addEventListener("blur", commit);
+  box.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape" || (e.key === "Enter" && e.ctrlKey)) box.blur();
+  });
+  box.addEventListener("pointerdown", (e) => e.stopPropagation());
+  div.append(box);
+  fit();
+  setTimeout(() => box.focus(), 0);
+}
+
+/** Move an image (signature or typed text), or resize it by its corner handle. */
+function dragImage(e: PointerEvent, a: Annot, resize: boolean) {
+  if (selectedId !== a.id) select(a.id);
+  const div = pageDiv(a.page);
+  const vp = viewports.get(a.page);
+  const g = div?.querySelector<SVGGElement>(`[data-annot="${a.id}"]`);
+  if (!div || !vp || !g) return;
+  const start = imageRect(a, vp);
+  const x0 = e.clientX, y0 = e.clientY;
+  let moved = false;
+  let rect = start;
+  const svg = g.ownerSVGElement!;
+  svg.setPointerCapture(e.pointerId);
+  const move = (ev: PointerEvent) => {
+    const dx = ev.clientX - x0, dy = ev.clientY - y0;
+    if (!moved && Math.hypot(dx, dy) < 3) return;
+    if (!moved) {
+      moved = true;
+      pop?.remove();
+      pop = null;
+    }
+    if (resize) {
+      const w = Math.max(16, start.w + dx);
+      rect = { ...start, w, h: (w * start.h) / start.w };
+    } else rect = { ...start, x: start.x + dx, y: start.y + dy };
+    const sx = rect.w / start.w;
+    g.setAttribute("transform", `translate(${rect.x - start.x * sx} ${rect.y - start.y * sx}) scale(${sx})`);
+  };
+  const up = () => {
+    svg.removeEventListener("pointermove", move);
+    svg.removeEventListener("pointerup", up);
+    svg.removeEventListener("pointercancel", up);
+    if (!moved || !edits) return;
+    edits.checkpoint();
+    a.box = screenBox(vp, rect.x, rect.y, rect.w, rect.h);
+    if (a.typed) a.typed = { ...a.typed, size: a.typed.size * (rect.w / start.w) };
+    changed([a.page]);
+    select(a.id);
+  };
+  svg.addEventListener("pointermove", move);
+  svg.addEventListener("pointerup", up);
+  svg.addEventListener("pointercancel", up);
+}
+
+function editTypedText(a: Annot) {
+  const div = pageDiv(a.page);
+  const vp = viewports.get(a.page);
+  if (!div || !vp || !a.typed) return;
+  const r = imageRect(a, vp);
+  const m = (a.typed.size * 0.15) * vp.scale;
+  editText(a.page, div, vp, r.x + m - 3, r.y + m / 2 - 2, a);
 }
 
 // --- selecting, changing and deleting ---------------------------------------
@@ -486,13 +674,30 @@ function openPopover(a: Annot, focusText: boolean) {
   del.title = "Delete (Del)";
   del.addEventListener("click", () => deleteSelected());
   row.append(del);
-  pop.append(text, row);
+  if (a.kind === "image") {
+    // Signatures and typed text: no comment; typed text can be edited.
+    text.remove();
+    for (const s of row.querySelectorAll(".swatch")) s.remove();
+    if (a.typed) {
+      const edit = document.createElement("button");
+      edit.className = "annot-edit";
+      edit.textContent = "Edit text";
+      edit.addEventListener("click", () => editTypedText(a));
+      row.prepend(edit);
+    } else {
+      const note = document.createElement("span");
+      note.className = "annot-pop-note";
+      note.textContent = "Drag to move, drag the corner to resize.";
+      row.prepend(note);
+    }
+    pop.append(row);
+  } else pop.append(text, row);
   pop.addEventListener("keydown", (e) => {
     e.stopPropagation(); // typing in the note must not trigger shortcuts
     if (e.key === "Escape") closePopover();
   });
   div.append(pop);
-  if (focusText) text.focus();
+  if (focusText && a.kind !== "image") text.focus();
 }
 
 function closePopover() {
@@ -531,6 +736,6 @@ function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   if (key === "e") { setEditing(!editing); return; }
   if (!editing) return;
-  const t = ({ v: "select", h: "highlight", u: "underline", n: "note", d: "ink" } as const)[key];
-  if (t) setTool(t);
+  const t = ({ v: "select", h: "highlight", u: "underline", n: "note", d: "ink", t: "text", s: "sign" } as const)[key];
+  if (t) void setTool(t);
 }
