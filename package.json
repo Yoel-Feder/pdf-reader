@@ -11,6 +11,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@cantoo/fontkit": "2.0.12",
     "@cantoo/pdf-lib": "^2.11.1",
     "@fontsource/nunito": "^5.3.1",
     "@tauri-apps/api": "^2",
