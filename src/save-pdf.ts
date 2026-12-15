@@ -1,6 +1,6 @@
 import {
-  PDFDocument, PDFHexString, PDFName, PDFString, concatTransformationMatrix, degrees, drawObject,
-  popGraphicsState, pushGraphicsState, type PDFRef,
+  PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, concatTransformationMatrix, degrees, drawObject,
+  popGraphicsState, pushGraphicsState,
 } from "@cantoo/pdf-lib";
 import type { Annot, Pt, Rgb } from "./annotate";
 import { applyTextEdits, type FontLoader } from "./text-edit-pdf";
@@ -24,15 +24,109 @@ type Dict = NonNullable<Parameters<PDFDocument["context"]["flateStream"]>[1]>;
  * or a browser, and stay editable there.
  */
 
+/**
+ * Passwords of documents open in this session, so they can still be edited
+ * and saved. Kept in memory only, never written anywhere.
+ */
+const passwords = new Set<string>();
+export function rememberPassword(password: string) { passwords.add(password); }
+export function forgetPassword(password: string) { passwords.delete(password); }
+
 export async function loadForEditing(bytes: Uint8Array): Promise<PDFDocument> {
   try {
     return await PDFDocument.load(bytes, { updateMetadata: false });
   } catch (err) {
-    // PDFs that only restrict editing or printing are encrypted with an empty
-    // password; they open in every reader, so open them here too.
     if (!/encrypt/i.test(String(err))) throw err;
-    return PDFDocument.load(bytes, { password: "", updateMetadata: false });
   }
+  // PDFs that only restrict editing or printing are encrypted with an empty
+  // password; they open in every reader, so open them here too. Others need
+  // the password the user typed when opening them.
+  let last: unknown;
+  for (const password of ["", ...passwords]) {
+    let pdf: PDFDocument;
+    try {
+      pdf = await PDFDocument.load(bytes, { password, updateMetadata: false });
+    } catch (err) {
+      last = err;
+      continue;
+    }
+    keepProtection(pdf, bytes, password);
+    return pdf;
+  }
+  throw last;
+}
+
+/**
+ * pdf-lib saves a decrypted document without its encryption. Put the same
+ * password and restrictions back, so saving an edited protected PDF keeps it
+ * protected (now with AES-256).
+ */
+function keepProtection(pdf: PDFDocument, bytes: Uint8Array, password: string) {
+  const text = new TextDecoder("latin1").decode(bytes);
+  const refs = [...text.matchAll(/\/Encrypt\s+(\d+)\s+(\d+)\s+R/g)];
+  const last = refs[refs.length - 1];
+  let p = -1; // everything allowed
+  if (last) {
+    const dict = pdf.context.lookup(PDFRef.of(Number(last[1]), Number(last[2])));
+    const v = dict instanceof PDFDict ? dict.lookup(PDFName.of("P")) : undefined;
+    if (v instanceof PDFNumber) p = v.asNumber();
+  }
+  const bit = (n: number) => (p & (1 << (n - 1))) !== 0;
+  pdf.encrypt({
+    userPassword: password,
+    ownerPassword: randomPassword(),
+    algorithm: "AES-256",
+    permissions: {
+      printing: bit(3) ? (bit(12) ? "highResolution" : "lowResolution") : false,
+      modifying: bit(4),
+      copying: bit(5),
+      annotating: bit(6),
+      fillingForms: bit(9),
+      contentAccessibility: bit(10),
+      documentAssembly: bit(11),
+    },
+  });
+}
+
+const randomPassword = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+export interface Protection {
+  /** Needed to open the file; empty for none. */
+  password: string;
+  noPrint: boolean;
+  noCopy: boolean;
+  noChanges: boolean;
+}
+
+/** A copy of the PDF protected with AES-256, the strongest standard PDF encryption. */
+export async function protectPdf(bytes: Uint8Array, p: Protection): Promise<Uint8Array> {
+  const pdf = await loadForEditing(bytes);
+  const restricted = p.noPrint || p.noCopy || p.noChanges;
+  // The owner password lifts the restrictions. Nobody needs it, so it is random.
+  const random = randomPassword();
+  pdf.encrypt({
+    userPassword: p.password,
+    ownerPassword: restricted || !p.password ? random : p.password,
+    algorithm: "AES-256",
+    permissions: {
+      printing: p.noPrint ? false : "highResolution",
+      copying: !p.noCopy,
+      contentAccessibility: true,
+      modifying: !p.noChanges,
+      annotating: !p.noChanges,
+      fillingForms: true,
+      documentAssembly: !p.noChanges,
+    },
+  });
+  return pdf.save({ useObjectStreams: true });
+}
+
+/** A copy of the PDF with its password and restrictions removed. */
+export async function unprotectPdf(bytes: Uint8Array): Promise<Uint8Array> {
+  const pdf = await loadForEditing(bytes);
+  pdf.context.security = undefined;
+  delete pdf.context.trailerInfo.Encrypt;
+  return pdf.save({ useObjectStreams: true });
 }
 
 /** Add the annotations to the PDF in `bytes` and return the new file. */

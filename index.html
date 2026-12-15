@@ -61,6 +61,8 @@
           <button id="export-all-png" role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="14" height="13" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h12"/><path d="M21 13l-4-4-6 7"/></svg><span>All pages as images&hellip;</span></button>
           <hr />
           <button id="export-compress" role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M12 9v4M10 11l2 2 2-2M10 17h4"/></svg><span>Smaller copy (compress)&hellip;</span></button>
+          <button id="export-protect" role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Protected copy (password)&hellip;</span></button>
+          <button id="export-unprotect" role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2"/></svg><span>Copy without password&hellip;</span></button>
         </div>
       </span>
       <button id="share-btn" class="primary" disabled title="Share this PDF (email, Nearby Share, apps)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg><span>Share</span></button>
@@ -187,6 +189,39 @@
         <span class="spacer"></span>
         <button id="compress-cancel" class="soft">Cancel</button>
         <button id="compress-go" class="primary">Make smaller copy</button>
+      </div>
+    </dialog>
+    <dialog id="password-dialog" aria-labelledby="password-title">
+      <form method="dialog">
+        <h2 id="password-title">This PDF is protected</h2>
+        <p id="password-text" class="create-help"></p>
+        <input id="password-input" type="password" autocomplete="off" spellcheck="false" aria-label="Password" />
+        <p id="password-wrong" class="form-error" hidden>That password isn't right. Try again.</p>
+        <div class="sign-actions">
+          <span class="spacer"></span>
+          <button id="password-cancel" type="button" class="soft">Cancel</button>
+          <button id="password-ok" class="primary" value="ok">Open</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="protect-dialog" aria-labelledby="protect-title">
+      <h2 id="protect-title">Protect with a password</h2>
+      <p class="create-help">Saves a protected copy, encrypted with AES-256. Folio doesn't keep this password: if it's forgotten, the copy can't be opened.</p>
+      <label class="field">Password to open the file
+        <input id="protect-pw" type="password" autocomplete="new-password" spellcheck="false" />
+      </label>
+      <label class="field">Type it again
+        <input id="protect-pw2" type="password" autocomplete="new-password" spellcheck="false" />
+      </label>
+      <p class="field-title">Also, in other PDF apps:</p>
+      <label class="check"><input id="protect-noprint" type="checkbox" /> Don't allow printing</label>
+      <label class="check"><input id="protect-nocopy" type="checkbox" /> Don't allow copying text and pictures</label>
+      <label class="check"><input id="protect-nochanges" type="checkbox" /> Don't allow changes (editing, adding or removing pages)</label>
+      <p id="protect-error" class="form-error" hidden></p>
+      <div class="sign-actions">
+        <span class="spacer"></span>
+        <button id="protect-cancel" class="soft">Cancel</button>
+        <button id="protect-go" class="primary">Save protected copy&hellip;</button>
       </div>
     </dialog>
     <div id="print-area" aria-hidden="true"></div>

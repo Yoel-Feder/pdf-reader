@@ -29,6 +29,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Edit the PDF's own text (Edit > Edit text, `X`): click a line, retype it; the old words are removed from the page and the new ones written as real text in the matching Windows font (Hebrew too) | ✅ Done |
 | Create (toolbar or welcome screen): a PDF from pictures (JPG, PNG, WebP, GIF, BMP; phone photos turned upright) and other PDFs, in any order; a Word document to PDF with Microsoft Word when installed (hidden, read only, macros off), or a simple built-in conversion for .docx | ✅ Done |
 | Smaller copy (Export > Smaller copy): pictures scaled down and saved as JPEG (three levels), unused leftovers removed; text untouched; original kept | ✅ Done |
+| Passwords: opens password-protected PDFs (asks for the password); Export > Protected copy (AES-256 password, optionally no printing / copying / changes); Export > Copy without password. Editing a protected PDF keeps it protected. Passwords are never stored | ✅ Done |
 
 **Not yet:** changing the existing text of a PDF.
 
@@ -109,6 +110,7 @@ src/create-pdf.ts     Builds a PDF from pictures and PDFs
 src/create-ui.ts      Create menu and dialog
 src/docx-to-pdf.ts    Simple .docx to PDF when Word isn't installed (mammoth)
 src/compress.ts       Smaller copy: re-encodes big pictures, drops unused objects
+src/protect-ui.ts     Password dialogs (open a protected PDF, make a protected copy)
 scripts/              copy-ocr-assets.mjs: copies the OCR engine and English data into public/ocr/
 src/styles.css        Styles (light and dark themes)
 src-tauri/            Native Windows side (Rust): window, file dialogs, file reading
