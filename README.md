@@ -24,7 +24,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Edit tools (`E`): highlight, underline, sticky notes, freehand drawing, with undo/redo | ✅ Done |
 | Save (`Ctrl+S`) and Save as (`Ctrl+Shift+S`): edits are written as standard PDF annotations | ✅ Done |
 | Fill in PDF forms; add text anywhere (`T`); draw or type a signature and place it (`S`) | ✅ Done |
-| Print | Planned |
+| Print (`Ctrl+P`), with unsaved edits and filled-in forms | ✅ Done |
 | Page tools: rotate, delete, reorder, merge PDFs | Planned |
 
 **Not yet:** changing the existing text of a PDF.
@@ -77,6 +77,7 @@ src/ocr.ts            OCR of scanned pages with Tesseract (bundled, works offlin
 src/annotate.ts       Edit tools: highlight, underline, notes, drawing (kept in memory until saved)
 src/forms.ts          Fillable form fields and note pop-ups (pdf.js annotation layer)
 src/sign.ts           Signature dialog (draw or type), text to image
+src/print.ts          Printing (pages drawn at 150 DPI, Windows print dialog)
 src/save-pdf.ts       Writes the edits into the PDF with pdf-lib (loaded only when saving)
 scripts/              copy-ocr-assets.mjs: copies the OCR engine and English data into public/ocr/
 src/styles.css        Styles (light and dark themes)

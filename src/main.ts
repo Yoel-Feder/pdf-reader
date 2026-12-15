@@ -33,7 +33,7 @@ const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-
   $<HTMLButtonElement>(id),
 );
 
-const actionButtons = ["export-btn", "share-btn"].map((id) =>
+const actionButtons = ["export-btn", "share-btn", "print-btn"].map((id) =>
   $<HTMLButtonElement>(id),
 );
 const exportMenu = $<HTMLDivElement>("export-menu");
@@ -434,7 +434,7 @@ async function fitWidth() {
 // --- export and share --------------------------------------------------
 
 /** Run one export at a time, with the export/share buttons disabled meanwhile. */
-async function runExclusive(task: () => Promise<void>) {
+async function runExclusive(task: () => Promise<void>, what = "Export") {
   if (!doc || busy) return;
   busy = true;
   actionButtons.forEach((b) => (b.disabled = true));
@@ -442,7 +442,7 @@ async function runExclusive(task: () => Promise<void>) {
     await task();
   } catch (err) {
     console.error(err);
-    setStatus(`Export failed: ${err}`);
+    setStatus(`${what} failed: ${err}`);
   } finally {
     busy = false;
     actionButtons.forEach((b) => (b.disabled = !doc));
@@ -571,6 +571,32 @@ async function save(as: boolean) {
   }
 }
 
+// --- printing ------------------------------------------------------------
+
+/** Print the active document as it looks now, edits and filled-in forms included. */
+function print() {
+  return runExclusive(async () => {
+    const tab = active!;
+    let target = tab.doc;
+    let temp: PDFDocumentProxy | null = null;
+    if (tab.edits.annots.length) {
+      // Bake the unsaved edits into a temporary copy, so they print as they will save.
+      setStatus("Preparing to print…");
+      const { buildPdf } = await import("./save-pdf");
+      const base = formsChanged(tab.doc) ? await tab.doc.saveDocument() : tab.bytes;
+      temp = await openDocument(await buildPdf(base, tab.edits.annots));
+      target = temp;
+    }
+    try {
+      const { printDocument } = await import("./print");
+      await printDocument(target, (n, total) => setStatus(`Preparing to print: page ${n} of ${total}…`));
+      setStatus("");
+    } finally {
+      void temp?.loadingTask.destroy();
+    }
+  }, "Printing");
+}
+
 // --- wiring -------------------------------------------------------------
 initSearch({ viewer, goTo });
 initSidebar({ viewer, goTo, currentPage, getScale: () => scale });
@@ -612,6 +638,7 @@ $("export-page-png").addEventListener("click", () => { toggleExportMenu(false); 
 $("export-all-png").addEventListener("click", () => { toggleExportMenu(false); void exportAllPagesPng(); });
 document.addEventListener("click", () => toggleExportMenu(false));
 $("share-btn").addEventListener("click", () => void share());
+$("print-btn").addEventListener("click", () => void print());
 $("save-btn").addEventListener("click", () => void save(false));
 $("save-as-btn").addEventListener("click", () => void save(true));
 pageInput.addEventListener("change", () => goTo(Number(pageInput.value)));
@@ -633,6 +660,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); void save(e.shiftKey); return; }
+  if (e.ctrlKey && e.key.toLowerCase() === "p") { e.preventDefault(); void print(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); }
   else if (e.ctrlKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); void zoom(1); }
   else if (e.ctrlKey && e.key === "-") { e.preventDefault(); void zoom(-1); }

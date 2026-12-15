@@ -44,6 +44,7 @@
       </span>
       <button id="fullscreen-btn" class="icon" title="Full-screen reading (F11)" aria-label="Full screen" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="edit-btn" class="soft" title="Edit: highlight, underline, notes and drawing (E)" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Edit</span></button>
+      <button id="print-btn" class="icon" title="Print (Ctrl+P)" aria-label="Print" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 14h10v6H7z"/></svg></button>
       <span class="menu-wrap">
         <button id="export-btn" class="soft" disabled title="Save as Word or as images" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Export</span></button>
         <div id="export-menu" class="menu" role="menu" hidden>
@@ -126,6 +127,7 @@
         <button id="sign-use" class="primary" disabled>Place signature</button>
       </div>
     </dialog>
+    <div id="print-area" aria-hidden="true"></div>
     <footer id="status"></footer>
     <button id="exit-reading" title="Leave full screen (Esc)">Exit full screen</button>
   </body>
