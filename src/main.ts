@@ -33,7 +33,7 @@ const pageInput = $<HTMLInputElement>("page-input");
 const pageCount = $<HTMLSpanElement>("page-count");
 const zoomLabel = $<HTMLSpanElement>("zoom-label");
 const statusEl = $<HTMLElement>("status");
-const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fullscreen-btn", "ocr-btn", "find-btn"].map((id) =>
+const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fullscreen-btn", "ocr-btn", "find-btn", "compare-btn"].map((id) =>
   $<HTMLButtonElement>(id),
 );
 
@@ -595,6 +595,27 @@ function exportWord() {
   });
 }
 
+/** Compare the open file with another PDF the user picks. */
+async function compareWith() {
+  const tab = active;
+  if (!tab || busy) return;
+  const path = await open({ multiple: false, filters: [{ name: "PDF", extensions: ["pdf"] }], title: "Choose a PDF to compare with" });
+  if (typeof path !== "string") return;
+  const name = path.split(/[\\/]/).pop() ?? path;
+  let other: PDFDocumentProxy | null = null;
+  try {
+    const opened = await openProtected(await readFile(path), name);
+    if (!opened) return;
+    other = opened.doc;
+    const { showCompare } = await import("./compare");
+    await showCompare({ name: tab.name, doc: tab.doc }, { name, doc: other }, setStatus);
+  } catch (err) {
+    setStatus(`Could not compare with ${name}: ${err}`);
+  } finally {
+    void other?.loadingTask.destroy();
+  }
+}
+
 /** Excel or PowerPoint export of the whole document. */
 function exportOffice(kind: "xlsx" | "pptx") {
   return runExclusive(async () => {
@@ -1072,6 +1093,7 @@ $("fit-btn").addEventListener("click", () => void fitWidth());
 ocrBtn.addEventListener("click", () => void runOcr());
 $("welcome-open").addEventListener("click", () => void pickAndOpen());
 $("find-btn").addEventListener("click", () => openFind());
+$("compare-btn").addEventListener("click", () => void compareWith());
 exportMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleExportMenu(); });
 $("export-word-btn").addEventListener("click", () => { toggleExportMenu(false); void exportWord(); });
 $("export-xlsx").addEventListener("click", () => { toggleExportMenu(false); void exportOffice("xlsx"); });
