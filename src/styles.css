@@ -258,7 +258,7 @@ body.drag-over #viewer { outline: 3px dashed var(--accent); outline-offset: -10p
 
 /* Edit tools (second toolbar) and annotations */
 .edit-bar { padding: 6px 12px; background: var(--chrome); gap: 8px; flex-wrap: nowrap; }
-@media (max-width: 1100px) { .edit-bar .pill button:not(.icon) span { display: none; } .edit-bar .pill button:not(.icon) { width: 34px; padding: 0; } }
+@media (max-width: 1320px) { .edit-bar .pill button:not(.icon) span { display: none; } .edit-bar .pill button:not(.icon) { width: 34px; padding: 0; } }
 .edit-bar[hidden] { display: none; }
 .edit-bar .pill button:not(.icon) { height: 30px; padding: 0 10px; }
 #edit-hint { color: var(--muted); font-size: 13px; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 0; }
