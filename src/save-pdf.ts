@@ -6,7 +6,7 @@ import type { Annot, Pt, Rgb } from "./annotate";
 import { applyTextEdits, type FontLoader } from "./text-edit-pdf";
 
 /** A Windows font file, read by the app from the Windows Fonts folder (see fonts.rs). */
-const windowsFont: FontLoader = async (file) => {
+export const windowsFont: FontLoader = async (file) => {
   const { invoke } = await import("@tauri-apps/api/core");
   const data = await invoke<ArrayBuffer>("system_font", { file });
   return new Uint8Array(data);

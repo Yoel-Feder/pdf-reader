@@ -12,6 +12,14 @@
       <span class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" class="logo-bg"/><path d="M19 14h18l10 10v26H19z" fill="#fff"/><path d="M37 14v10h10z" fill="#ffd2cc"/><path d="M25 33h15M25 39h15M25 45h9" class="logo-lines" stroke-width="3" stroke-linecap="round" fill="none"/></svg><span class="brand-name">Folio</span></span>
       <button id="sidebar-btn" class="icon" title="Show or hide the sidebar (F4)" aria-label="Sidebar" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
       <button id="open-btn" class="soft" title="Open PDF (Ctrl+O)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
+      <span class="menu-wrap">
+        <button id="create-btn" class="soft" title="Make a new PDF from pictures, PDFs or a Word document" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M12 10v7M8.5 13.5h7"/></svg><span>Create</span></button>
+        <div id="create-menu" class="menu left" role="menu" hidden>
+          <button id="create-files" role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M20 16l-5-5-8 8"/></svg><span>PDF from pictures or PDFs&hellip;</span></button>
+          <button id="create-word" role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11l1.5 6 1.5-4 1.5 4 1.5-6"/></svg><span>PDF from a Word document&hellip;</span></button>
+          <p class="menu-note">Pictures: JPG, PNG, WebP, GIF, BMP. PDFs are joined in the order you choose.</p>
+        </div>
+      </span>
       <span class="dropdown-wrap">
         <button id="recent-btn" class="icon" title="Recent files" aria-label="Recent files" aria-haspopup="menu" aria-expanded="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></button>
         <div id="recent-menu" class="dropdown" role="menu" hidden></div>
@@ -117,6 +125,7 @@
             <h1>Welcome to Folio</h1>
             <p>Open a PDF to start reading, or drop one anywhere on this window.</p>
             <button id="welcome-open" class="primary big"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg><span>Open a PDF</span></button>
+            <p class="welcome-create"><button id="welcome-create" class="soft">Create a PDF from pictures</button><button id="welcome-word" class="soft">Convert a Word document</button></p>
             <p class="hint"><kbd>Ctrl</kbd> + <kbd>O</kbd> also opens a file</p>
           </div>
           <div id="recent-start"></div>
@@ -142,6 +151,26 @@
         <span class="spacer"></span>
         <button id="sign-cancel" class="soft">Cancel</button>
         <button id="sign-use" class="primary" disabled>Place signature</button>
+      </div>
+    </dialog>
+    <dialog id="create-dialog" aria-labelledby="create-title">
+      <h2 id="create-title">Create a PDF</h2>
+      <p class="create-help">Each picture becomes a page; each PDF adds all its pages. Use the arrows to change the order.</p>
+      <ol id="create-list"></ol>
+      <div class="create-row">
+        <button id="create-add" class="soft">Add files&hellip;</button>
+        <label class="create-size">Pictures on
+          <select id="create-size">
+            <option value="a4">A4 pages</option>
+            <option value="letter">Letter pages</option>
+            <option value="image">pages the size of each picture</option>
+          </select>
+        </label>
+      </div>
+      <div class="sign-actions">
+        <span class="spacer"></span>
+        <button id="create-cancel" class="soft">Cancel</button>
+        <button id="create-go" class="primary" disabled>Create PDF</button>
       </div>
     </dialog>
     <div id="print-area" aria-hidden="true"></div>

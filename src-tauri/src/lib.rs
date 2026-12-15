@@ -9,6 +9,7 @@ mod fonts;
 mod recent;
 mod save;
 mod update;
+mod word;
 #[cfg(windows)]
 mod share;
 
@@ -305,6 +306,7 @@ pub fn run() {
             recent::allow_recent,
             update::set_unsaved,
             fonts::system_font,
+            word::word_to_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
