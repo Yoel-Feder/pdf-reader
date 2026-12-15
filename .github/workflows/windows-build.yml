@@ -21,10 +21,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: Swatinem/rust-cache@v2
+      # Third-party action: pinned to a commit (v2.9.3), so a moved tag can't
+      # change what runs in the job that builds the installer.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
       - run: npm ci
+      # App tests (vitest): PDF editing, redaction, export, compare, ...
+      - run: npm test
       # Unit tests for the Rust side. The app embeds the built frontend, so build it first.
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
