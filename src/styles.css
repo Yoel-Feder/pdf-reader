@@ -24,6 +24,8 @@ button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .logo { width: 26px; height: 26px; flex: none; }
+/* Brand font: Nunito ExtraBold for the app name and welcome heading (Coral package) */
+.brand-name, .welcome h1 { font-family: "Nunito", "Segoe UI", system-ui, sans-serif; font-weight: 800; letter-spacing: -0.01em; }
 .logo-bg { fill: var(--logo); }
 .logo-lines { stroke: var(--logo); }
 
@@ -31,7 +33,7 @@ button { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
   padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: center; gap: 8px; margin-right: 10px; font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
+.brand { display: flex; align-items: center; gap: 8px; margin-right: 10px; font-size: 17px; }
 .toolbar button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 34px; padding: 0 12px; border: none; border-radius: 9px;
@@ -211,7 +213,7 @@ body.reading #exit-reading { display: block; }
 #empty-state[hidden] { display: none; }
 .welcome { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 24px; }
 .welcome .logo.big { width: 88px; height: 88px; margin-bottom: 18px; filter: drop-shadow(0 12px 20px color-mix(in srgb, var(--logo) 35%, transparent)); }
-.welcome h1 { margin: 0 0 6px; font-size: 30px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.welcome h1 { margin: 0 0 6px; font-size: 32px; color: var(--ink); }
 .welcome p { margin: 0 0 20px; font-size: 15px; }
 button.primary.big {
   display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px;
