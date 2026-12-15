@@ -595,6 +595,34 @@ function exportWord() {
   });
 }
 
+/** Excel or PowerPoint export of the whole document. */
+function exportOffice(kind: "xlsx" | "pptx") {
+  return runExclusive(async () => {
+    const tab = active;
+    if (!tab) return;
+    const name = docName;
+    const path = await invoke<string | null>("pick_export_file", { kind, suggestedName: name });
+    if (!path) return;
+    const baked = await openForExport(tab);
+    try {
+      const what = kind === "xlsx" ? "Excel" : "PowerPoint";
+      const { pdfToXlsx, pdfToPptx } = await import("./office-pages");
+      const progress = (n: number, total: number) => setStatus(`Exporting to ${what}: ${Math.round((n / total) * 100)}%…`);
+      let bytes: Uint8Array;
+      if (kind === "xlsx") bytes = await pdfToXlsx(baked.doc, progress);
+      else {
+        // The text is taken out of a copy of the file as it will be saved.
+        const source = baked.doc === tab.doc ? tab.bytes : await baked.doc.getData();
+        bytes = await pdfToPptx(baked.doc, source, tab.password, progress);
+      }
+      await writeExport(bytes);
+      setStatus(`Saved ${what} file: ${path}`);
+    } finally {
+      baked.close();
+    }
+  });
+}
+
 function exportCurrentPagePng() {
   return runExclusive(async () => {
     const tab = active;
@@ -1046,6 +1074,8 @@ $("welcome-open").addEventListener("click", () => void pickAndOpen());
 $("find-btn").addEventListener("click", () => openFind());
 exportMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleExportMenu(); });
 $("export-word-btn").addEventListener("click", () => { toggleExportMenu(false); void exportWord(); });
+$("export-xlsx").addEventListener("click", () => { toggleExportMenu(false); void exportOffice("xlsx"); });
+$("export-pptx").addEventListener("click", () => { toggleExportMenu(false); void exportOffice("pptx"); });
 $("export-page-png").addEventListener("click", () => { toggleExportMenu(false); void exportCurrentPagePng(); });
 $("export-all-png").addEventListener("click", () => { toggleExportMenu(false); void exportAllPagesPng(); });
 $("export-protect").addEventListener("click", () => { toggleExportMenu(false); void protectCopy(); });
