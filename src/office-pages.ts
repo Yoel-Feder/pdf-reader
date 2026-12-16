@@ -8,7 +8,7 @@ import { openDocument } from "./pdf";
 import { scaleWithinPixels } from "./raster";
 import { loadForEditing } from "./save-pdf";
 import { fontInRect, removeText, type Rect } from "./text-removal";
-import { matchFont, sampleColors } from "./text-edit";
+import { installedFonts, matchFont, sampleColors } from "./text-edit";
 
 type Progress = (page: number, total: number) => void;
 
@@ -102,7 +102,8 @@ export async function pdfToPptx(doc: PDFDocumentProxy, bytes: Uint8Array, passwo
       const pdfPage = pdf.getPage(n - 1);
       for (const c of cells) {
         const facts = fontInRect(pdf, pdfPage, c.rect);
-        const choice = matchFont(facts, c.generic);
+        // Fonts on this PC only: Folio's own pack isn't installed in Office.
+        const choice = matchFont(facts, c.generic, false, installedFonts(), []);
         Object.assign(c.box, { font: choice.family, bold: choice.bold, italic: choice.italic });
       }
       const result = removeText(pdf, pdfPage, cells.map((c) => c.rect));

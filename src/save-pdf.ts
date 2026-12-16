@@ -4,7 +4,7 @@ import {
 } from "@cantoo/pdf-lib";
 import type { Annot, Pt, Rgb } from "./annotate";
 import { applyTextBoxes, applyTextEdits, type FontLoader } from "./text-edit-pdf";
-import { setInstalledFonts, type InstalledFont } from "./text-edit";
+import { setBundledFonts, setInstalledFonts, type InstalledFont } from "./text-edit";
 
 /** A font file: one of Folio's own (public/fonts/bundled), or read by the app from the Windows Fonts folders (see fonts.rs). */
 export const windowsFont: FontLoader = async (file) => {
@@ -26,9 +26,9 @@ export function loadInstalledFonts(): Promise<void> {
       const { invoke } = await import("@tauri-apps/api/core");
       onPc = (await invoke<InstalledFont[]>("installed_fonts")) ?? [];
     } catch { /* not in the app: the fixed list of Windows fonts only */ }
-    const bundled = await bundledFonts();
-    // The PC's own fonts first: a font installed there wins over Folio's copy.
-    setInstalledFonts([...onPc, ...bundled]);
+    setInstalledFonts(onPc);
+    // The PC's own fonts come first: a font installed there wins over Folio's copy.
+    setBundledFonts(await bundledFonts(new Set(onPc.map((f) => f.family.toLowerCase()))));
   })();
   return fontList;
 }
@@ -37,11 +37,12 @@ export function loadInstalledFonts(): Promise<void> {
  * Folio's own font pack (free English fonts, see scripts/fetch-fonts.mjs),
  * made available to the page too so edits show in them on screen.
  */
-async function bundledFonts(): Promise<InstalledFont[]> {
+async function bundledFonts(onPc: Set<string>): Promise<InstalledFont[]> {
   try {
     const res = await fetch("/fonts/bundled/index.json");
     if (!res.ok) return [];
-    const list = (await res.json()) as InstalledFont[];
+    // Families the PC has itself are left out, so the screen and the saved file use the same font.
+    const list = ((await res.json()) as InstalledFont[]).filter((f) => !onPc.has(f.family.toLowerCase()));
     if (typeof FontFace !== "undefined" && typeof document !== "undefined") {
       for (const f of list) {
         // Loaded only when something on screen uses it.
