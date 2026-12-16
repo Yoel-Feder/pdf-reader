@@ -25,6 +25,7 @@ import {
   allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
   type ReadingPosition,
 } from "./recent";
+import { WheelSteps } from "./wheel-steps";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const viewer = $<HTMLElement>("viewer");
@@ -33,8 +34,10 @@ const emptyState = $<HTMLDivElement>("empty-state");
 const pageInput = $<HTMLInputElement>("page-input");
 const pageCount = $<HTMLSpanElement>("page-count");
 const zoomLabel = $<HTMLSpanElement>("zoom-label");
+const fitPageBtn = $<HTMLButtonElement>("fit-page-btn");
+const fitWidthBtn = $<HTMLButtonElement>("fit-btn");
 const statusEl = $<HTMLElement>("status");
-const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fullscreen-btn", "ocr-btn", "find-btn", "compare-btn"].map((id) =>
+const navButtons = ["prev-btn", "next-btn", "zoom-out-btn", "zoom-in-btn", "fit-btn", "fit-page-btn", "fullscreen-btn", "ocr-btn", "find-btn", "compare-btn"].map((id) =>
   $<HTMLButtonElement>(id),
 );
 
@@ -51,8 +54,8 @@ interface Tab {
   path: string;
   name: string;
   doc: PDFDocumentProxy;
-  /** Zoom and position to restore when switching back; scale null = fit width. */
-  scale: number | null;
+  /** Zoom and position to restore when switching back; null (a new tab) = fit page. */
+  scale: number | Fit | null;
   pos: ReadingPosition | null;
   el: HTMLElement;
   /** Set once the "this page is scanned, try OCR" hint has been shown. */
@@ -74,8 +77,9 @@ let docPath = "";
 let docName = ""; // file name without ".pdf"
 let busy = false;
 let scale = 1;
-/** True while the zoom follows the window width (Fit width), false after a manual zoom. */
-let fitMode = true;
+/** How the zoom follows the window: whole page, page width, or null after a manual zoom. */
+type Fit = "page" | "width";
+let fitMode: Fit | null = "page";
 let observer: IntersectionObserver | null = null;
 const rendered = new Map<number, number>(); // page number -> scale it was rendered at
 /** Bumped on every layout so a render started for a previous zoom or tab is ignored. */
@@ -192,7 +196,7 @@ function saveActive() {
   const pos = readingPosition();
   if (!pos) return;
   active.pos = pos;
-  active.scale = fitMode ? null : scale;
+  active.scale = fitMode ?? scale;
   savePosition(active.path, pos);
 }
 
@@ -218,9 +222,9 @@ async function switchTo(tab: Tab) {
   pageCount.textContent = `/ ${doc.numPages}`;
   navButtons.forEach((b) => (b.disabled = false));
   actionButtons.forEach((b) => (b.disabled = busy));
-  if (tab.scale === null) await fitWidth();
+  if (tab.scale === null || typeof tab.scale === "string") await fit(tab.scale ?? "page");
   else {
-    fitMode = false;
+    setFitMode(null);
     scale = tab.scale;
     await layoutPages();
   }
@@ -515,30 +519,114 @@ function goTo(n: number) {
   pageInput.value = String(n);
 }
 
-async function setScale(next: number) {
+/** A screen point (client coordinates) to keep over the same spot of the page while zooming. */
+type ZoomAnchor = { x: number; y: number };
+
+async function setScale(next: number, anchor?: ZoomAnchor) {
   const d = doc;
   if (!d) return;
   const page = currentPage();
+  // Remember which page, and where on it, sits under the anchor point.
+  let spot: { div: HTMLElement; fx: number; fy: number } | null = null;
+  if (anchor) {
+    const hit = document.elementsFromPoint(anchor.x, anchor.y).find((el) => el instanceof HTMLElement && el.classList.contains("page") && pagesEl.contains(el));
+    if (hit) {
+      const r = hit.getBoundingClientRect();
+      spot = { div: hit as HTMLElement, fx: (anchor.x - r.left) / r.width, fy: (anchor.y - r.top) / r.height };
+    }
+  }
+  const spotPage = spot ? Number(spot.div.dataset.page) : 0;
   scale = Math.min(Math.max(next, ZOOM_STEPS[0]), ZOOM_STEPS[ZOOM_STEPS.length - 1]);
   await layoutPages();
   if (doc !== d) return;
-  goTo(page);
+  const div = spot && anchor ? pagesEl.querySelector<HTMLElement>(`[data-page="${spotPage}"]`) : null;
+  if (!spot || !anchor || !div) { goTo(page); return; }
+  const r = div.getBoundingClientRect();
+  viewer.scrollTop += r.top + spot.fy * r.height - anchor.y;
+  viewer.scrollLeft += r.left + spot.fx * r.width - anchor.x;
+  pageInput.value = String(currentPage());
 }
 
-async function zoom(dir: 1 | -1) {
-  fitMode = false;
+async function zoom(dir: 1 | -1, anchor?: ZoomAnchor) {
+  setFitMode(null);
   const steps = dir > 0 ? ZOOM_STEPS : [...ZOOM_STEPS].reverse();
   const next = steps.find((s) => (dir > 0 ? s > scale + 0.001 : s < scale - 0.001));
-  if (next) await setScale(next);
+  if (next) await setScale(next, anchor);
 }
 
-async function fitWidth() {
+// Ctrl + mouse wheel (and touchpad pinch) zooms around the pointer. Steps that arrive
+// while a zoom is still laying out pages are queued, so fast scrolling is not lost.
+const wheelZoom = new WheelSteps();
+const wheelPages = new WheelSteps();
+let wheelQueue = 0;
+let wheelAnchor: ZoomAnchor | undefined;
+let wheelRunning = false;
+async function runWheelSteps() {
+  if (wheelRunning) return;
+  wheelRunning = true;
+  try {
+    while (wheelQueue !== 0 && doc) {
+      const dir = wheelQueue > 0 ? 1 : -1;
+      wheelQueue -= dir;
+      await zoom(dir, wheelAnchor);
+    }
+  } finally {
+    wheelQueue = 0;
+    wheelRunning = false;
+  }
+}
+window.addEventListener(
+  "wheel",
+  (e) => {
+    if (!e.ctrlKey) {
+      // Fit page: one wheel notch turns one page.
+      if (fitMode !== "page" || !doc || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (!(e.target instanceof Element) || !viewer.contains(e.target) || e.target.closest(".annot-pop, .text-edit, textarea")) return;
+      // A page bigger than the window (a mixed-size PDF) scrolls normally until its edge shows.
+      const cur = pagesEl.querySelector<HTMLElement>(`[data-page="${currentPage()}"]`)?.getBoundingClientRect();
+      const box = viewer.getBoundingClientRect();
+      if (cur && (e.deltaY > 0 ? cur.bottom > box.bottom + 2 : cur.top < box.top - 2)) return;
+      e.preventDefault();
+      const steps = wheelPages.add(e.deltaY, e.deltaMode, e.timeStamp);
+      const target = currentPage() - steps;
+      if (steps && target >= 1 && target <= doc.numPages) goTo(target);
+      return;
+    }
+    // Never let Ctrl + wheel scale the whole app window.
+    e.preventDefault();
+    if (!doc || !(e.target instanceof Node) || !viewer.contains(e.target)) return;
+    const steps = wheelZoom.add(e.deltaY, e.deltaMode, e.timeStamp);
+    if (!steps) return;
+    // Cap the queue so a long flick doesn't keep zooming after the wheel stops.
+    wheelQueue = Math.max(-3, Math.min(3, wheelQueue + steps));
+    wheelAnchor = { x: e.clientX, y: e.clientY };
+    void runWheelSteps();
+  },
+  { passive: false },
+);
+
+/**
+ * Fit page: the whole first page fits the window, and scrolling snaps one page at a
+ * time (styles.css, #viewer.fit-page). Fit width: the page fills the window's width.
+ * Either one is kept on resize until the user zooms in or out.
+ */
+async function fit(mode: Fit) {
   const d = doc;
   if (!d) return;
-  fitMode = true;
+  setFitMode(mode);
   const base = (await d.getPage(1)).getViewport({ scale: 1 });
   if (doc !== d) return;
-  await setScale((viewer.clientWidth - 48) / base.width);
+  const byWidth = (viewer.clientWidth - 48) / base.width;
+  // 16px above and below; with the 16px gap between pages, no neighbour shows.
+  const byHeight = (viewer.clientHeight - 32) / base.height;
+  await setScale(mode === "page" ? Math.min(byWidth, byHeight) : byWidth);
+}
+
+function setFitMode(mode: Fit | null) {
+  fitMode = mode;
+  viewer.classList.toggle("fit-page", mode === "page");
+  fitPageBtn.setAttribute("aria-pressed", String(mode === "page"));
+  fitWidthBtn.setAttribute("aria-pressed", String(mode === "width"));
 }
 
 // --- export and share --------------------------------------------------
@@ -941,7 +1029,7 @@ async function reloadTab(tab: Tab, bytes: Uint8Array, page = currentPage()) {
     setSearchDocument(doc);
     void setSidebarDocument(doc);
     setAnnotDocument(tab.edits);
-    if (fitMode) await fitWidth(); // the first page may have turned
+    if (fitMode) await fit(fitMode); // the first page may have turned
     else await layoutPages();
     goTo(Math.min(page, doc.numPages));
   }
@@ -1074,14 +1162,14 @@ initAnnotate({
 });
 warmUpPdfjs();
 
-// Keep "Fit width" fitted when the window or reading view changes size.
+// Keep "Fit page" / "Fit width" fitted when the window or reading view changes size.
 let refitTimer = 0;
 const refit = () => {
   clearTimeout(refitTimer);
   refitTimer = window.setTimeout(async () => {
     if (!doc || !fitMode) return;
     const pos = readingPosition();
-    await fitWidth();
+    await fit(fitMode);
     restorePosition(pos);
   }, 150);
 };
@@ -1092,7 +1180,8 @@ $("prev-btn").addEventListener("click", () => goTo(currentPage() - 1));
 $("next-btn").addEventListener("click", () => goTo(currentPage() + 1));
 $("zoom-in-btn").addEventListener("click", () => void zoom(1));
 $("zoom-out-btn").addEventListener("click", () => void zoom(-1));
-$("fit-btn").addEventListener("click", () => void fitWidth());
+fitPageBtn.addEventListener("click", () => void fit("page"));
+fitWidthBtn.addEventListener("click", () => void fit("width"));
 ocrBtn.addEventListener("click", () => void runOcr());
 $("welcome-open").addEventListener("click", () => void pickAndOpen());
 $("find-btn").addEventListener("click", () => openFind());
@@ -1170,6 +1259,8 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); }
   else if (e.ctrlKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); void zoom(1); }
   else if (e.ctrlKey && e.key === "-") { e.preventDefault(); void zoom(-1); }
+  else if (e.ctrlKey && e.key === "0") { e.preventDefault(); void fit("page"); }
+  else if (e.ctrlKey && e.key === "2") { e.preventDefault(); void fit("width"); }
   else if (!isTypingTarget(e.target) && (e.key === "PageDown" || e.key === "ArrowRight")) { e.preventDefault(); goTo(currentPage() + 1); }
   else if (!isTypingTarget(e.target) && (e.key === "PageUp" || e.key === "ArrowLeft")) { e.preventDefault(); goTo(currentPage() - 1); }
 });

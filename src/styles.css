@@ -141,6 +141,9 @@ body.reading #exit-reading { display: block; }
 
 #workspace { flex: 1; display: flex; min-height: 0; position: relative; }
 #viewer { flex: 1; overflow: auto; position: relative; }
+/* Fit page: one whole page per screen, and scrolling moves one page at a time. */
+#viewer.fit-page { scroll-snap-type: y mandatory; }
+#viewer.fit-page .page { scroll-snap-align: center; }
 
 /* Sidebar: page thumbnails and bookmarks (F4) */
 #sidebar {
