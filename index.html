@@ -43,13 +43,16 @@
       <button id="compare-btn" class="icon" title="Compare with another PDF: see what changed" aria-label="Compare" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><path d="M5.5 9h2M5.5 12h2M16.5 9h2M16.5 12h2M16.5 15h2"/></svg></button>
       <button id="ocr-btn" class="icon" title="Recognize text in scanned pages (OCR), so it can be selected, copied and searched" aria-label="Recognize text" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9h8M12 9v7"/></svg></button>
       <span class="dropdown-wrap">
-        <button id="theme-btn" class="icon" title="Light or dark theme (Ctrl+Shift+D)" aria-label="Theme" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button>
+        <button id="theme-btn" class="icon" title="Settings: light or dark theme (Ctrl+Shift+D), version and updates" aria-label="Settings" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
         <div id="theme-menu" class="dropdown theme-menu right" role="menu" hidden>
           <button role="menuitemradio" data-theme="system">Follow Windows</button>
           <button role="menuitemradio" data-theme="light">Light</button>
           <button role="menuitemradio" data-theme="dark">Dark</button>
           <hr />
           <label><input id="dark-pages" type="checkbox" /> Dark pages too (night reading)</label>
+          <hr />
+          <button id="check-updates" role="menuitem">Check for updates</button>
+          <p id="app-version" class="menu-version"></p>
         </div>
       </span>
       <button id="fullscreen-btn" class="icon" title="Full-screen reading (F11)" aria-label="Full screen" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>

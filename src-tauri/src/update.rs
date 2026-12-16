@@ -8,9 +8,14 @@
 //! signed with Folio's private key, or is signed for a different version than
 //! the feed claims, is refused and nothing is run.
 //!
+//! The user can also ask for a check from the settings menu ("Check for
+//! updates"). That runs exactly the same check, and also says "You're up to
+//! date" or why the check failed, instead of staying quiet.
+//!
 //! All of this happens on the Rust side. The web page (the UI) gets no updater
 //! or process permissions at all; it can only tell Rust whether there are
-//! unsaved edits, so an update never closes Folio on top of unsaved work.
+//! unsaved edits, so an update never closes Folio on top of unsaved work, and
+//! ask Rust to start a check (`check_for_updates`, which takes no arguments).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -36,20 +41,67 @@ fn has_unsaved(app: &AppHandle) -> bool {
     app.state::<Unsaved>().0.load(Ordering::SeqCst)
 }
 
+/// True while a check (or a download) is running, so a second one is not
+/// started on top of it (e.g. clicking "Check for updates" twice).
+#[derive(Default)]
+pub struct Checking(AtomicBool);
+
+/// Who asked for the check. A manual check reports every outcome; the
+/// automatic one at start-up only speaks up when there is an update.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    Startup,
+    Manual,
+}
+
 /// Starts the background update check on its own thread. Does nothing in
 /// development builds.
 pub fn check_in_background(app: &AppHandle) {
     if cfg!(debug_assertions) {
         return;
     }
+    start(app, Trigger::Startup, CHECK_DELAY);
+}
+
+/// "Check for updates" in the settings menu. Returns at once; the answer is
+/// shown in a message box when the check is done.
+#[tauri::command]
+pub fn check_for_updates(app: AppHandle) {
+    if cfg!(debug_assertions) {
+        // Sync commands run on the UI thread, so don't wait for this one.
+        app.dialog()
+            .message("Updates are only checked in the installed app, not in development builds.")
+            .title(app.package_info().name.clone())
+            .show(|_| {});
+        return;
+    }
+    start(&app, Trigger::Manual, Duration::ZERO);
+}
+
+fn start(app: &AppHandle, trigger: Trigger, delay: Duration) {
+    // Only one check at a time. A manual check while another is running does
+    // nothing: the running one will show its own result.
+    if app.state::<Checking>().0.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let app = app.clone();
+    // Message boxes wait for an answer, so never run this on the UI thread.
     std::thread::spawn(move || {
-        std::thread::sleep(CHECK_DELAY);
-        // Being offline, or the feed being unreachable, is not worth bothering
-        // the user about: try again next time Folio starts.
-        if let Err(e) = tauri::async_runtime::block_on(check_and_ask(&app)) {
+        std::thread::sleep(delay);
+        if let Err(e) = tauri::async_runtime::block_on(check_and_ask(&app, trigger)) {
             eprintln!("update check failed: {e}");
+            // At start-up, being offline is not worth bothering the user
+            // about: try again next time. When asked, say what went wrong.
+            if trigger == Trigger::Manual {
+                ask(
+                    &app,
+                    format!("Could not check for updates. Check your internet connection and try again.\n\n({e})"),
+                    "OK",
+                    None,
+                );
+            }
         }
+        app.state::<Checking>().0.store(false, Ordering::SeqCst);
     });
 }
 
@@ -72,17 +124,33 @@ fn ask(app: &AppHandle, text: String, ok: &str, cancel: Option<&str>) -> bool {
     dialog.blocking_show()
 }
 
-async fn check_and_ask(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
+async fn check_and_ask(app: &AppHandle, trigger: Trigger) -> tauri_plugin_updater::Result<()> {
+    let name = app.package_info().name.clone();
+    let current = app.package_info().version.to_string();
+
     let Some(update) = app.updater()?.check().await? else {
-        return Ok(()); // already up to date
+        if trigger == Trigger::Manual {
+            ask(app, format!("You're up to date. {name} {current} is the newest version."), "OK", None);
+        }
+        return Ok(());
     };
     // Never interrupt unsaved work; ask again next time Folio starts.
     if has_unsaved(app) {
+        if trigger == Trigger::Manual {
+            ask(
+                app,
+                format!(
+                    "A new version of {name} is available ({new}, you have {current}).\n\n\
+                     Save your changes first, then choose Check for updates again.",
+                    new = update.version,
+                ),
+                "OK",
+                None,
+            );
+        }
         return Ok(());
     }
 
-    let name = app.package_info().name.clone();
-    let current = app.package_info().version.to_string();
     let yes = ask(
         app,
         format!(
@@ -92,8 +160,7 @@ async fn check_and_ask(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
         ),
         "Update now",
         Some("Later"),
-    )
-    ; 
+    );
     if !yes {
         return Ok(());
     }
@@ -108,8 +175,7 @@ async fn check_and_ask(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
                 format!("The update could not be downloaded or did not pass the security check, so it was not installed.\n\n({e})"),
                 "OK",
                 None,
-            )
-            ; 
+            );
             return Ok(());
         }
     };
@@ -123,15 +189,14 @@ async fn check_and_ask(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
             ),
             "OK",
             None,
-        )
-        ; 
+        );
         return Ok(());
     }
 
     // On Windows this starts the installer and exits Folio; the installer
     // reopens Folio (with the same PDF) when it is done.
     if let Err(e) = update.install(bytes) {
-        ask(app, format!("The update could not be installed.\n\n({e})"), "OK", None); 
+        ask(app, format!("The update could not be installed.\n\n({e})"), "OK", None);
     }
     Ok(())
 }
