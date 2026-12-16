@@ -1,8 +1,9 @@
 import fontkit from "@cantoo/fontkit";
-import { StandardFonts, rgb, type PDFDocument, type PDFFont } from "@cantoo/pdf-lib";
+import { StandardFonts, degrees, rgb, type PDFDocument, type PDFFont, type PDFPage } from "@cantoo/pdf-lib";
 import type { Annot } from "./annotate";
 import { removeText } from "./text-removal";
 import { fontFile, type FontChoice } from "./text-edit";
+import { axes, boxHeight, lineOrigin, PAD } from "./textbox";
 
 /**
  * Writing "Edit text" changes into a PDF: the old letters are taken out of
@@ -141,5 +142,51 @@ export async function applyTextEdits(pdf: PDFDocument, annots: Annot[], load: Fo
         x += d.width;
       }
     }
+  }
+}
+
+/** A line laid out in PDF fonts: its pieces (in left-to-right order) and total width. */
+async function layoutLine(fonts: Fonts, choice: FontChoice, text: string, size: number) {
+  const drawn: { text: string; font: PDFFont; width: number }[] = [];
+  for (const r of bidiRuns(text)) {
+    const t = r.rtl && !RTL_CHAR.test(r.text) ? [...r.text].reverse().map((c) => MIRROR[c] ?? c).join("") : r.text;
+    const font = await fonts.forText(choice, t);
+    drawn.push({ text: t, font, width: font.widthOfTextAtSize(t, size) });
+  }
+  return { drawn, width: drawn.reduce((s, d) => s + d.width, 0) };
+}
+
+/** Write the text boxes among `annots` into their pages as real text. */
+export async function applyTextBoxes(pdf: PDFDocument, annots: Annot[], load: FontLoader): Promise<void> {
+  const list = annots.filter((a) => a.kind === "textbox" && a.tb && a.tb.text.trim());
+  if (!list.length) return;
+  const fonts = new Fonts(pdf, load);
+  const pages = pdf.getPages();
+  for (const a of list) {
+    const tb = a.tb!;
+    const page: PDFPage | undefined = pages[a.page - 1];
+    if (!page) continue;
+    const choice: FontChoice = { family: tb.family, bold: tb.bold, italic: tb.italic };
+    const lines = await Promise.all(tb.lines.map((l) => layoutLine(fonts, choice, l, tb.size)));
+    const width = tb.width ?? Math.max(tb.size, ...lines.map((l) => l.width));
+    const { u, d } = axes(tb.angle);
+    if (tb.bg || tb.border) {
+      const h = boxHeight(tb);
+      // Bottom-left corner of the padded box; the rectangle turns around it.
+      const x = tb.at[0] + d[0] * (h + PAD) - u[0] * PAD, y = tb.at[1] + d[1] * (h + PAD) - u[1] * PAD;
+      page.drawRectangle({
+        x, y, width: width + 2 * PAD, height: h + 2 * PAD, rotate: degrees(tb.angle),
+        ...(tb.bg ? { color: rgb(...tb.bg) } : {}),
+        ...(tb.border ? { borderColor: rgb(...tb.border), borderWidth: 0.75 } : {}),
+      });
+    }
+    lines.forEach((line, i) => {
+      let [x, y] = lineOrigin(tb, i, line.width, width);
+      for (const piece of line.drawn) {
+        page.drawText(piece.text, { x, y, size: tb.size, font: piece.font, color: rgb(...a.color), rotate: degrees(tb.angle) });
+        x += u[0] * piece.width;
+        y += u[1] * piece.width;
+      }
+    });
   }
 }

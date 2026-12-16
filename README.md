@@ -31,6 +31,8 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Print as a booklet (Print > Print as a booklet): two pages per sheet in folding order, binding on the left or right (picked from the text, so Hebrew binds on the right), A4/Letter, page range, blank pages before the back cover, split into smaller booklets, fold marks, two-sided or one-sided printers (fronts, then backs), or save the booklet as a PDF for a print shop | ✅ Done |
 | Page tools (Edit > Pages): rotate, delete, move pages (or drag thumbnails), add another PDF's pages; all undoable | ✅ Done |
 | Edit the PDF's own text (Edit > Edit text, `X`): click a line, retype it; the old words are removed from the page and the new ones written as real text in the matching Windows font (Hebrew too) | ✅ Done |
+| Add text (Edit > Add text, `T`): drag a text box to a width or click for one that grows; pick font (Hebrew fonts too), size, bold/italic, colour, alignment and a white or yellow-note background; saved as real, searchable text | ✅ Done |
+| Add a line here: with Add text, click just under a line to continue it in the same font, size, colour and spacing, lined up with its left edge | ✅ Done |
 | Create (toolbar or welcome screen): a PDF from pictures (JPG, PNG, WebP, GIF, BMP; phone photos turned upright) and other PDFs, in any order; a Word document to PDF with Microsoft Word when installed (hidden, read only, macros off), or a simple built-in conversion for .docx | ✅ Done |
 | Smaller copy (Export > Smaller copy): pictures scaled down and saved as JPEG (three levels), unused leftovers removed; text untouched; original kept | ✅ Done |
 | Passwords: opens password-protected PDFs (asks for the password); Export > Protected copy (AES-256 password, optionally no printing / copying / changes); Export > Copy without password. Editing a protected PDF keeps it protected. Passwords are never stored | ✅ Done |
@@ -115,6 +117,7 @@ src/booklet*.ts       Booklet printing: page order, sheets built with pdf-lib, t
 src/save-pdf.ts       Writes the edits into the PDF with pdf-lib (loaded only when saving)
 src/text-edit.ts      Edit text: finds the clicked line, its font and colours
 src/text-removal.ts   Takes letters out of a page's content (Edit text, redaction)
+src/textbox.ts        Text boxes: wrapping, alignment and layout shared by screen and save
 src/text-edit-pdf.ts  Writes changed text into the PDF (Windows fonts via src-tauri/src/fonts.rs)
 src/create-pdf.ts     Builds a PDF from pictures and PDFs
 src/create-ui.ts      Create menu and dialog

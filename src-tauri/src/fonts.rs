@@ -29,6 +29,8 @@ const ALLOWED: &[&str] = &[
     "corbel.ttf", "corbelb.ttf", "corbeli.ttf", "corbelz.ttf",
     "candara.ttf", "candarab.ttf", "candarai.ttf", "candaraz.ttf",
     "impact.ttf", "lucon.ttf",
+    // Hebrew (Windows' Hebrew supplemental fonts, when installed).
+    "david.ttf", "davidbd.ttf", "frank.ttf", "mriam.ttf", "gisha.ttf", "gishabd.ttf", "nrkis.ttf",
 ];
 
 /// Larger than any font that ships with Windows.

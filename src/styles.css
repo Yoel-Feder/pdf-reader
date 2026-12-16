@@ -460,3 +460,24 @@ body.editing .thumb { cursor: grab; }
 .check[hidden] { display: none; }
 .booklet-summary { margin: 12px 0 0; font-size: 13px; }
 .toolbar .menu button kbd { margin-left: auto; }
+
+/* Text boxes */
+.annot.textbox .frame { fill: transparent; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: all; }
+.annot.textbox .width-handle { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; cursor: ew-resize; pointer-events: all; }
+body.editing .annot.textbox { cursor: move; }
+.annot.textbox text { pointer-events: none; }
+.textbox-draft { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.text-edit.textbox-edit { padding: 0; border: none; border-radius: 0; outline: 1.5px dashed var(--accent); outline-offset: 3px; overflow: hidden; resize: none; box-shadow: none; }
+.textbox-bar {
+  position: absolute; z-index: 7; display: flex; align-items: center; gap: 4px; padding: 5px 6px; flex-wrap: nowrap;
+  background: var(--surface); color: var(--ink); border-radius: 10px; box-shadow: var(--shadow); cursor: default; font-size: 13px; white-space: nowrap;
+}
+.textbox-bar select, .textbox-bar input { height: 28px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; padding: 0 4px; }
+.textbox-bar select[title="Font"] { width: 128px; }
+.textbox-bar input[type="number"] { width: 52px; }
+.textbox-bar .tb-bold, .textbox-bar .tb-italic { width: 28px; height: 28px; border: none; border-radius: 6px; background: var(--control); color: inherit; cursor: pointer; }
+.textbox-bar .tb-bold { font-weight: 800; }
+.textbox-bar .tb-italic { font-style: italic; font-family: Georgia, serif; }
+.textbox-bar [aria-pressed="true"].tb-bold, .textbox-bar [aria-pressed="true"].tb-italic { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.tb-swatches { display: inline-flex; gap: 2px; }
+.textbox-bar .annot-delete { margin-left: 2px; }
