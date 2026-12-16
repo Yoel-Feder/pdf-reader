@@ -1,3 +1,5 @@
+import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /**
@@ -5,6 +7,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
  * - Theme: follow Windows, light, or dark. Dark can also darken the pages
  *   themselves (colours inverted, hues kept), for reading at night.
  * - Full-screen reading view (F11): only the pages, no toolbar or sidebar.
+ * - The same menu shows Folio's version and a "Check for updates" button. The
+ *   check itself runs in Rust (update.rs), which shows the answer.
  */
 
 type Theme = "system" | "light" | "dark";
@@ -18,6 +22,8 @@ const themeMenu = document.getElementById("theme-menu") as HTMLDivElement;
 const darkPagesBox = document.getElementById("dark-pages") as HTMLInputElement;
 const fullscreenBtn = document.getElementById("fullscreen-btn") as HTMLButtonElement;
 const exitBtn = document.getElementById("exit-reading") as HTMLButtonElement;
+const checkUpdatesBtn = document.getElementById("check-updates") as HTMLButtonElement;
+const versionLine = document.getElementById("app-version") as HTMLParagraphElement;
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
 let theme: Theme = "system";
@@ -102,6 +108,14 @@ export function initView() {
     applyTheme();
   });
   document.addEventListener("click", () => setMenuOpen(false));
+
+  void getVersion()
+    .then((v) => (versionLine.textContent = `Folio version ${v}`))
+    .catch(() => {});
+  checkUpdatesBtn.addEventListener("click", () => {
+    setMenuOpen(false);
+    void invoke("check_for_updates").catch((err) => console.warn("Update check failed:", err));
+  });
 
   fullscreenBtn.addEventListener("click", () => void setReadingView(!reading));
   exitBtn.addEventListener("click", () => void setReadingView(false));

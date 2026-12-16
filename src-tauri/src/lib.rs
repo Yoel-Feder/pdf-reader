@@ -275,6 +275,7 @@ pub fn run() {
         .manage(Export::default())
         .manage(save::SaveTarget::default())
         .manage(update::Unsaved::default())
+        .manage(update::Checking::default())
         .setup(|app| {
             app.manage(recent::load(app.handle()));
             // First launch: e.g. a PDF double-clicked in Explorer with no window open.
@@ -313,6 +314,7 @@ pub fn run() {
             recent::forget_recent,
             recent::allow_recent,
             update::set_unsaved,
+            update::check_for_updates,
             fonts::system_font,
             fonts::installed_fonts,
             word::word_to_pdf,

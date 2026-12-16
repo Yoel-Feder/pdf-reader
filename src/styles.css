@@ -120,6 +120,12 @@ button.primary { background: var(--accent); color: #fff; }
 .dropdown hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
 .dropdown label { display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 13px; }
 .dropdown label:has(input:disabled) { opacity: 0.5; }
+.toolbar .dropdown #check-updates {
+  display: block; height: auto; border: none; background: transparent; text-align: left; padding: 8px 10px; font-weight: 500;
+}
+.toolbar .dropdown #check-updates:hover { background: var(--hover); }
+.menu-version { margin: 0; padding: 2px 10px 6px; font-size: 12px; color: var(--muted); }
+.menu-version:empty { display: none; }
 
 /* OCR button is outlined once a scanned page has been seen */
 #ocr-btn.attention:not(:disabled) { color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
