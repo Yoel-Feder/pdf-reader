@@ -6,6 +6,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
 
 mod fonts;
+mod print;
 mod recent;
 mod save;
 mod update;
@@ -314,6 +315,9 @@ pub fn run() {
             update::set_unsaved,
             fonts::system_font,
             word::word_to_pdf,
+            print::list_printers,
+            print::print_now,
+            print::print_with_system_dialog,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

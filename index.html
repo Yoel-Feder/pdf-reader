@@ -294,7 +294,7 @@
       <label class="check"><input id="booklet-marks" type="checkbox" /> Mark where to fold</label>
       <p class="field-title">My printer prints:</p>
       <div class="compress-levels" role="radiogroup" aria-label="Printer">
-        <label><input type="radio" name="booklet-duplex" value="both" checked /> <b>On both sides</b> <span>in the print window, pick two-sided and "flip on short edge"</span></label>
+        <label><input type="radio" name="booklet-duplex" value="both" checked /> <b>On both sides</b> <span>Folio sets two-sided printing, flipping on the short edge</span></label>
         <label><input type="radio" name="booklet-duplex" value="one" /> <b>One side only</b> <span>print the fronts, put the stack back in, then print the backs</span></label>
       </div>
       <label id="booklet-reverse-row" class="check" hidden><input id="booklet-reverse" type="checkbox" /> Print the backs in reverse order (if the first sheet came out at the bottom of the stack)</label>
@@ -306,6 +306,65 @@
         <button id="booklet-cancel" class="soft">Close</button>
         <button id="booklet-backs" class="soft" hidden>Print backs</button>
         <button id="booklet-go" class="primary">Print</button>
+      </div>
+    </dialog>
+    <dialog id="print-dialog" aria-labelledby="print-title">
+      <div id="print-preview-pane" class="print-preview-pane">
+        <div id="print-sheet" class="print-sheet"><canvas id="print-preview"></canvas></div>
+      </div>
+      <div class="print-settings">
+        <h2 id="print-title">Print</h2>
+        <p id="print-total" class="create-help"></p>
+        <p id="print-note" class="create-help"></p>
+        <div class="print-nav">
+          <button id="print-prev" class="soft" title="Previous page" aria-label="Previous page">&lsaquo;</button>
+          <span id="print-pos"></span>
+          <button id="print-next" class="soft" title="Next page" aria-label="Next page">&rsaquo;</button>
+        </div>
+        <label class="field">Printer <select id="print-printer"></select></label>
+        <div id="print-pages-row" role="radiogroup" aria-label="Pages">
+          <p class="field-title">Pages</p>
+          <label class="check"><input type="radio" name="print-pages" value="all" checked /> <span>All</span></label>
+          <label class="check"><input type="radio" name="print-pages" value="current" /> <span>Current page</span></label>
+          <label class="check"><input type="radio" name="print-pages" value="custom" /> <input id="print-range" type="text" spellcheck="false" autocomplete="off" aria-label="Pages to print" /></label>
+        </div>
+        <div class="booklet-grid">
+          <label class="field">Copies <input id="print-copies" type="number" min="1" max="999" value="1" /></label>
+          <label class="field">Size
+            <select id="print-mode">
+              <option value="fit">Fit to paper</option>
+              <option value="actual">Actual size</option>
+            </select>
+          </label>
+          <label class="field">Paper <select id="print-paper"></select></label>
+          <label class="field">Orientation
+            <select id="print-orient">
+              <option value="auto">Auto</option>
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">Print on both sides
+          <select id="print-duplex">
+            <option value="one">One side</option>
+            <option value="long">Both sides, flip on long edge</option>
+            <option value="short">Both sides, flip on short edge</option>
+          </select>
+        </label>
+        <label class="field">Color
+          <select id="print-color">
+            <option value="color">Color</option>
+            <option value="gray">Black and white</option>
+          </select>
+        </label>
+        <p id="print-error" class="form-error" hidden></p>
+        <button id="print-system" class="link" title="Opens the Windows print window, for printer options such as the paper tray">More printer settings&hellip;</button>
+        <div class="sign-actions">
+          <span class="spacer"></span>
+          <button id="print-cancel" class="soft">Cancel</button>
+          <button id="print-go" class="primary">Print</button>
+        </div>
       </div>
     </dialog>
     <div id="print-area" aria-hidden="true"></div>
