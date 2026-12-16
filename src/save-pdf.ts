@@ -3,7 +3,7 @@ import {
   popGraphicsState, pushGraphicsState,
 } from "@cantoo/pdf-lib";
 import type { Annot, Pt, Rgb } from "./annotate";
-import { applyTextEdits, type FontLoader } from "./text-edit-pdf";
+import { applyTextBoxes, applyTextEdits, type FontLoader } from "./text-edit-pdf";
 
 /** A Windows font file, read by the app from the Windows Fonts folder (see fonts.rs). */
 export const windowsFont: FontLoader = async (file) => {
@@ -134,6 +134,8 @@ export async function buildPdf(bytes: Uint8Array, annots: Annot[], fonts: FontLo
   const pdf = await loadForEditing(bytes);
   // Changed text first: it rewrites the page content that the rest draws on top of.
   await applyTextEdits(pdf, annots, fonts);
+  // New text boxes, as real text in the page.
+  await applyTextBoxes(pdf, annots, fonts);
   addAnnotations(pdf, annots);
   await drawImages(pdf, annots);
   return pdf.save({ useObjectStreams: true });
