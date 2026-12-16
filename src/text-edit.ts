@@ -146,7 +146,34 @@ let installed: InstalledFont[] = [];
 export function setInstalledFonts(list: InstalledFont[]) { installed = list; }
 export function installedFonts(): readonly InstalledFont[] { return installed; }
 
-const fontKey = (s: string) => s.replace(/^[A-Z]{6}\+/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Folio's own font pack (English letters only), used when the PC lacks a PDF's font. */
+let bundled: InstalledFont[] = [];
+export function setBundledFonts(list: InstalledFont[]) { bundled = list; }
+/** The PC's fonts, then Folio's own. */
+export function availableFonts(): InstalledFont[] { return [...installed, ...bundled]; }
+
+const STYLE_SUFFIX = /^(mt|ps|psmt)?(regular|roman|book|normal|bold|italic|bolditalic|oblique|boldoblique|it|bd|bi)?(mt|ps|psmt)?$/;
+
+/**
+ * The bundled family that is exactly the PDF's font: the same PostScript
+ * name, or the family name followed only by a style ("Roboto,Bold"), never
+ * a longer name ("RobotoCondensed" is another font).
+ */
+export function bundledFamily(baseFont: string, list: readonly InstalledFont[] = bundled): string | null {
+  const key = fontKey(baseFont);
+  if (key.length < 3) return null;
+  const exact = list.find((f) => f.postscript && fontKey(f.postscript) === key);
+  if (exact) return exact.family;
+  return list.find((f) => { const k = fontKey(f.family); return key.startsWith(k) && STYLE_SUFFIX.test(key.slice(k.length)); })?.family ?? null;
+}
+
+/** The family to use for the PDF's own font, if this PC or Folio's pack has it (the pack has no Hebrew). */
+export function ownFamily(baseFont: string, hebrew: boolean, pc: readonly InstalledFont[] = installed, pack: readonly InstalledFont[] = bundled): string | null {
+  return installedFamily(baseFont, pc) ?? (hebrew ? null : bundledFamily(baseFont, pack));
+}
+
+/** A font name compared loosely: no subset prefix ("ABCDEF+"), no number pdf-lib appends ("-2000"), letters and digits only. */
+const fontKey = (s: string) => s.replace(/^[A-Z]{6}\+/, "").replace(/-\d+$/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /**
  * The installed family that is the PDF's own font, by its name: the same
@@ -171,9 +198,9 @@ export function installedFamily(baseFont: string, list: readonly InstalledFont[]
  * unknown font, a Hebrew serif (Frank Ruehl, the classic print look) or
  * Arial: Times New Roman's Hebrew letters come out small and plain.
  */
-export function matchFont(facts: FontFacts | null, generic?: string, hebrew = false, list: readonly InstalledFont[] = installed): FontChoice {
-  // The very font the PDF uses, when it is installed on this PC.
-  let family = facts?.baseFont ? installedFamily(facts.baseFont, list) ?? undefined : undefined;
+export function matchFont(facts: FontFacts | null, generic?: string, hebrew = false, list: readonly InstalledFont[] = installed, pack: readonly InstalledFont[] = bundled): FontChoice {
+  // The very font the PDF uses, when it is installed on this PC or in Folio's pack.
+  let family = facts?.baseFont ? ownFamily(facts.baseFont, hebrew, list, pack) ?? undefined : undefined;
   const key = (facts?.baseFont ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   family ??= LOOKALIKES.find(([re]) => re.test(key))?.[1];
   if (!family) {
@@ -190,7 +217,7 @@ export function matchFont(facts: FontFacts | null, generic?: string, hebrew = fa
   return { family, bold: !!facts?.bold, italic: !!facts?.italic };
 }
 
-export function fontFile(c: FontChoice, list: readonly InstalledFont[] = installed): string {
+export function fontFile(c: FontChoice, list: readonly InstalledFont[] = availableFonts()): string {
   const files = FONT_FILES[c.family];
   if (files) return files[(c.bold ? 1 : 0) + (c.italic ? 2 : 0)] + ".ttf";
   // Another installed font: the file with the closest style.

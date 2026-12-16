@@ -1,7 +1,7 @@
 import type { PageViewport, PDFPageProxy } from "pdfjs-dist";
 import { mergeLines, type Box } from "./merge-lines";
 import { askSignature, renderText, type InkImage } from "./sign";
-import { coverBox, findRun, FONT_FILES, installedFamily, installedFonts, lineBelow, matchFont, pageText, removeBox, runFont, sampleColors } from "./text-edit";
+import { availableFonts, coverBox, findRun, FONT_FILES, installedFonts, lineBelow, ownFamily, matchFont, pageText, removeBox, runFont, sampleColors } from "./text-edit";
 import { boxHeight, boxWidth, cssFamily, lineAlign, startsRtl, wrapLines, LINE_HEIGHT, FIRST_BASELINE, PAD, TEXTBOX_FONTS, type TextBox, type TextBoxStyle, type Align } from "./textbox";
 
 export { mergeLines };
@@ -787,7 +787,7 @@ async function openLineEditor(n: number, at: Pt | null, existing: Annot | null) 
     const used = `${e.font.family}${e.font.bold ? " Bold" : ""}${e.font.italic ? " Italic" : ""}, ${Math.round(e.size * 10) / 10} pt`;
     // Say so when the PDF's own font isn't on this PC (embedded fonts are only partial copies).
     const own = (facts?.baseFont ?? "").replace(/^[A-Z]{6}\+/, "");
-    const missing = own && installedFonts().length > 0 && !installedFamily(own);
+    const missing = own && installedFonts().length > 0 && !ownFamily(own, HEBREW.test(run.text));
     host.setStatus(missing
       ? `This text's font, ${own}, isn't installed on this PC, so Folio is using ${used}. You can pick another font in the toolbar.`
       : `${used}. Enter to finish, Esc to cancel.`);
@@ -898,7 +898,7 @@ function lineBar(rtl: boolean, start: { family: string; bold: boolean; italic: b
   const font = document.createElement("select");
   font.title = "Font";
   // Then every other font installed on this PC (with Hebrew letters, for Hebrew).
-  const extra = installedFonts().filter((f) => !rtl || f.hebrew).map((f) => f.family).sort((a, b) => a.localeCompare(b));
+  const extra = availableFonts().filter((f) => !rtl || f.hebrew).map((f) => f.family).sort((a, b) => a.localeCompare(b));
   const families = [...new Set([...(rtl ? HEBREW_FONTS : Object.keys(FONT_FILES)), ...extra])];
   if (!families.includes(s.family)) families.unshift(s.family);
   for (const f of families) {
