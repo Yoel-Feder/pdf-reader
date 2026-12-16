@@ -28,6 +28,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | Save (`Ctrl+S`) and Save as (`Ctrl+Shift+S`): edits are written as standard PDF annotations | ✅ Done |
 | Fill in PDF forms; add text anywhere (`T`); draw or type a signature and place it (`S`) | ✅ Done |
 | Print (`Ctrl+P`), with unsaved edits and filled-in forms | ✅ Done |
+| Print as a booklet (Print > Print as a booklet): two pages per sheet in folding order, binding on the left or right (picked from the text, so Hebrew binds on the right), A4/Letter, page range, blank pages before the back cover, split into smaller booklets, fold marks, two-sided or one-sided printers (fronts, then backs), or save the booklet as a PDF for a print shop | ✅ Done |
 | Page tools (Edit > Pages): rotate, delete, move pages (or drag thumbnails), add another PDF's pages; all undoable | ✅ Done |
 | Edit the PDF's own text (Edit > Edit text, `X`): click a line, retype it; the old words are removed from the page and the new ones written as real text in the matching Windows font (Hebrew too) | ✅ Done |
 | Create (toolbar or welcome screen): a PDF from pictures (JPG, PNG, WebP, GIF, BMP; phone photos turned upright) and other PDFs, in any order; a Word document to PDF with Microsoft Word when installed (hidden, read only, macros off), or a simple built-in conversion for .docx | ✅ Done |
@@ -110,6 +111,7 @@ src/annotate.ts       Edit tools: highlight, underline, notes, drawing (kept in 
 src/forms.ts          Fillable form fields and note pop-ups (pdf.js annotation layer)
 src/sign.ts           Signature dialog (draw or type), text to image
 src/print.ts          Printing (pages drawn at 150 DPI, Windows print dialog)
+src/booklet*.ts       Booklet printing: page order, sheets built with pdf-lib, the dialog
 src/save-pdf.ts       Writes the edits into the PDF with pdf-lib (loaded only when saving)
 src/text-edit.ts      Edit text: finds the clicked line, its font and colours
 src/text-removal.ts   Takes letters out of a page's content (Edit text, redaction)

@@ -53,7 +53,13 @@
       </span>
       <button id="fullscreen-btn" class="icon" title="Full-screen reading (F11)" aria-label="Full screen" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="edit-btn" class="soft" title="Edit: highlight, underline, notes and drawing (E)" aria-pressed="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Edit</span></button>
-      <button id="print-btn" class="icon" title="Print (Ctrl+P)" aria-label="Print" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 14h10v6H7z"/></svg></button>
+      <span class="menu-wrap">
+        <button id="print-btn" class="icon" title="Print (Ctrl+P) or print as a booklet" aria-label="Print" aria-haspopup="menu" aria-expanded="false" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 14h10v6H7z"/></svg></button>
+        <div id="print-menu" class="menu" role="menu" hidden>
+          <button id="print-normal" role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 14h10v6H7z"/></svg><span>Print&hellip;</span><kbd>Ctrl+P</kbd></button>
+          <button id="print-booklet" role="menuitem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5C17 4 14 4.5 12 6z"/><path d="M12 6v14.5"/></svg><span>Print as a booklet&hellip;</span></button>
+        </div>
+      </span>
       <span class="menu-wrap">
         <button id="export-btn" class="soft" disabled title="Save as Word, Excel, PowerPoint or images" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Export</span></button>
         <div id="export-menu" class="menu" role="menu" hidden>
@@ -254,6 +260,52 @@
         <span class="spacer"></span>
         <button id="protect-cancel" class="soft">Cancel</button>
         <button id="protect-go" class="primary">Save protected copy&hellip;</button>
+      </div>
+    </dialog>
+    <dialog id="booklet-dialog" aria-labelledby="booklet-title">
+      <h2 id="booklet-title">Print as a booklet</h2>
+      <p class="create-help">Two pages go on each side of a sheet, in the order that makes a booklet when the printed stack is folded in half and stapled at the fold.</p>
+      <div class="booklet-grid">
+        <label class="field">Binding
+          <select id="booklet-binding">
+            <option value="ltr">On the left (English)</option>
+            <option value="rtl">On the right (Hebrew)</option>
+          </select>
+        </label>
+        <label class="field">Paper
+          <select id="booklet-paper">
+            <option value="a4">A4</option>
+            <option value="letter">Letter</option>
+          </select>
+        </label>
+        <label class="field">Pages
+          <input id="booklet-pages" type="text" placeholder="All, or e.g. 1-12" spellcheck="false" autocomplete="off" />
+        </label>
+        <label class="field">Space at the fold
+          <select id="booklet-gutter">
+            <option value="0">None</option>
+            <option value="14">5 mm</option>
+            <option value="28">10 mm</option>
+          </select>
+        </label>
+      </div>
+      <label class="check"><input id="booklet-backcover" type="checkbox" checked /> Keep the last page as the back cover (blank pages go before it)</label>
+      <label class="check"><input id="booklet-split" type="checkbox" /> Split into booklets of <input id="booklet-sheets" type="number" min="1" max="50" value="10" aria-label="Sheets per booklet" /> sheets each (easier to fold)</label>
+      <label class="check"><input id="booklet-marks" type="checkbox" /> Mark where to fold</label>
+      <p class="field-title">My printer prints:</p>
+      <div class="compress-levels" role="radiogroup" aria-label="Printer">
+        <label><input type="radio" name="booklet-duplex" value="both" checked /> <b>On both sides</b> <span>in the print window, pick two-sided and "flip on short edge"</span></label>
+        <label><input type="radio" name="booklet-duplex" value="one" /> <b>One side only</b> <span>print the fronts, put the stack back in, then print the backs</span></label>
+      </div>
+      <label id="booklet-reverse-row" class="check" hidden><input id="booklet-reverse" type="checkbox" /> Print the backs in reverse order (if the first sheet came out at the bottom of the stack)</label>
+      <p id="booklet-summary" class="booklet-summary"></p>
+      <p id="booklet-error" class="form-error" hidden></p>
+      <div class="sign-actions">
+        <button id="booklet-save" class="soft" title="Save the booklet as a PDF, for example for a print shop">Save as PDF&hellip;</button>
+        <span class="spacer"></span>
+        <button id="booklet-cancel" class="soft">Close</button>
+        <button id="booklet-backs" class="soft" hidden>Print backs</button>
+        <button id="booklet-go" class="primary">Print</button>
       </div>
     </dialog>
     <div id="print-area" aria-hidden="true"></div>
