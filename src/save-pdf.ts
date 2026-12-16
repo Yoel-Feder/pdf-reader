@@ -6,8 +6,12 @@ import type { Annot, Pt, Rgb } from "./annotate";
 import { applyTextBoxes, applyTextEdits, type FontLoader } from "./text-edit-pdf";
 import { setInstalledFonts, type InstalledFont } from "./text-edit";
 
-/** A Windows font file, read by the app from the Windows Fonts folder (see fonts.rs). */
+/** A font file: one of Folio's own (public/fonts/bundled), or read by the app from the Windows Fonts folders (see fonts.rs). */
 export const windowsFont: FontLoader = async (file) => {
+  if (/^bundled\/[a-z0-9-]+\/[a-z0-9-]+\.woff$/.test(file)) {
+    const res = await fetch(`/fonts/${file}`);
+    return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   const data = await invoke<ArrayBuffer>("system_font", { file });
   return new Uint8Array(data);
@@ -17,12 +21,37 @@ let fontList: Promise<void> | null = null;
 /** Learn which fonts are installed (once a session), so edits can use the PDF's own font. */
 export function loadInstalledFonts(): Promise<void> {
   fontList ??= (async () => {
+    let onPc: InstalledFont[] = [];
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      setInstalledFonts((await invoke<InstalledFont[]>("installed_fonts")) ?? []);
+      onPc = (await invoke<InstalledFont[]>("installed_fonts")) ?? [];
     } catch { /* not in the app: the fixed list of Windows fonts only */ }
+    const bundled = await bundledFonts();
+    // The PC's own fonts first: a font installed there wins over Folio's copy.
+    setInstalledFonts([...onPc, ...bundled]);
   })();
   return fontList;
+}
+
+/**
+ * Folio's own font pack (free English fonts, see scripts/fetch-fonts.mjs),
+ * made available to the page too so edits show in them on screen.
+ */
+async function bundledFonts(): Promise<InstalledFont[]> {
+  try {
+    const res = await fetch("/fonts/bundled/index.json");
+    if (!res.ok) return [];
+    const list = (await res.json()) as InstalledFont[];
+    if (typeof FontFace !== "undefined" && typeof document !== "undefined") {
+      for (const f of list) {
+        // Loaded only when something on screen uses it.
+        document.fonts.add(new FontFace(f.family, `url("/fonts/${f.file}")`, { weight: f.bold ? "700" : "400", style: f.italic ? "italic" : "normal" }));
+      }
+    }
+    return list;
+  } catch {
+    return [];
+  }
 }
 
 /** A PDF dictionary written as a plain object (what pdf-lib's context.obj takes). */
