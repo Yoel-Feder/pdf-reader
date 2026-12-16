@@ -25,6 +25,7 @@ import {
   allowRecent, initRecent, loadPosition, rememberRecent, samePath, savePosition,
   type ReadingPosition,
 } from "./recent";
+import { WheelZoom } from "./wheel-zoom";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const viewer = $<HTMLElement>("viewer");
@@ -515,22 +516,77 @@ function goTo(n: number) {
   pageInput.value = String(n);
 }
 
-async function setScale(next: number) {
+/** A screen point (client coordinates) to keep over the same spot of the page while zooming. */
+type ZoomAnchor = { x: number; y: number };
+
+async function setScale(next: number, anchor?: ZoomAnchor) {
   const d = doc;
   if (!d) return;
   const page = currentPage();
+  // Remember which page, and where on it, sits under the anchor point.
+  let spot: { div: HTMLElement; fx: number; fy: number } | null = null;
+  if (anchor) {
+    const hit = document.elementsFromPoint(anchor.x, anchor.y).find((el) => el instanceof HTMLElement && el.classList.contains("page") && pagesEl.contains(el));
+    if (hit) {
+      const r = hit.getBoundingClientRect();
+      spot = { div: hit as HTMLElement, fx: (anchor.x - r.left) / r.width, fy: (anchor.y - r.top) / r.height };
+    }
+  }
+  const spotPage = spot ? Number(spot.div.dataset.page) : 0;
   scale = Math.min(Math.max(next, ZOOM_STEPS[0]), ZOOM_STEPS[ZOOM_STEPS.length - 1]);
   await layoutPages();
   if (doc !== d) return;
-  goTo(page);
+  const div = spot && anchor ? pagesEl.querySelector<HTMLElement>(`[data-page="${spotPage}"]`) : null;
+  if (!spot || !anchor || !div) { goTo(page); return; }
+  const r = div.getBoundingClientRect();
+  viewer.scrollTop += r.top + spot.fy * r.height - anchor.y;
+  viewer.scrollLeft += r.left + spot.fx * r.width - anchor.x;
+  pageInput.value = String(currentPage());
 }
 
-async function zoom(dir: 1 | -1) {
+async function zoom(dir: 1 | -1, anchor?: ZoomAnchor) {
   fitMode = false;
   const steps = dir > 0 ? ZOOM_STEPS : [...ZOOM_STEPS].reverse();
   const next = steps.find((s) => (dir > 0 ? s > scale + 0.001 : s < scale - 0.001));
-  if (next) await setScale(next);
+  if (next) await setScale(next, anchor);
 }
+
+// Ctrl + mouse wheel (and touchpad pinch) zooms around the pointer. Steps that arrive
+// while a zoom is still laying out pages are queued, so fast scrolling is not lost.
+const wheelZoom = new WheelZoom();
+let wheelQueue = 0;
+let wheelAnchor: ZoomAnchor | undefined;
+let wheelRunning = false;
+async function runWheelZoom() {
+  if (wheelRunning) return;
+  wheelRunning = true;
+  try {
+    while (wheelQueue !== 0 && doc) {
+      const dir = wheelQueue > 0 ? 1 : -1;
+      wheelQueue -= dir;
+      await zoom(dir, wheelAnchor);
+    }
+  } finally {
+    wheelQueue = 0;
+    wheelRunning = false;
+  }
+}
+window.addEventListener(
+  "wheel",
+  (e) => {
+    if (!e.ctrlKey) return;
+    // Never let Ctrl + wheel scale the whole app window.
+    e.preventDefault();
+    if (!doc || !(e.target instanceof Node) || !viewer.contains(e.target)) return;
+    const steps = wheelZoom.add(e.deltaY, e.deltaMode, e.timeStamp);
+    if (!steps) return;
+    // Cap the queue so a long flick doesn't keep zooming after the wheel stops.
+    wheelQueue = Math.max(-3, Math.min(3, wheelQueue + steps));
+    wheelAnchor = { x: e.clientX, y: e.clientY };
+    void runWheelZoom();
+  },
+  { passive: false },
+);
 
 async function fitWidth() {
   const d = doc;
