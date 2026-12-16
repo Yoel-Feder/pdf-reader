@@ -43,8 +43,18 @@ fn has_unsaved(app: &AppHandle) -> bool {
 
 /// True while a check (or a download) is running, so a second one is not
 /// started on top of it (e.g. clicking "Check for updates" twice).
+/// `asked` is set when the user clicks "Check for updates" while the
+/// start-up check is still running, so that check reports its result too.
 #[derive(Default)]
-pub struct Checking(AtomicBool);
+pub struct Checking {
+    running: AtomicBool,
+    asked: AtomicBool,
+}
+
+/// True if this check should report every outcome, not only a new version.
+fn reports(app: &AppHandle, trigger: Trigger) -> bool {
+    trigger == Trigger::Manual || app.state::<Checking>().asked.load(Ordering::SeqCst)
+}
 
 /// Who asked for the check. A manual check reports every outcome; the
 /// automatic one at start-up only speaks up when there is an update.
@@ -79,9 +89,13 @@ pub fn check_for_updates(app: AppHandle) {
 }
 
 fn start(app: &AppHandle, trigger: Trigger, delay: Duration) {
-    // Only one check at a time. A manual check while another is running does
-    // nothing: the running one will show its own result.
-    if app.state::<Checking>().0.swap(true, Ordering::SeqCst) {
+    // Only one check at a time. A manual click while another check is
+    // running makes that check show its result, whatever it is.
+    let checking = app.state::<Checking>();
+    if trigger == Trigger::Manual {
+        checking.asked.store(true, Ordering::SeqCst);
+    }
+    if checking.running.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
@@ -92,7 +106,7 @@ fn start(app: &AppHandle, trigger: Trigger, delay: Duration) {
             eprintln!("update check failed: {e}");
             // At start-up, being offline is not worth bothering the user
             // about: try again next time. When asked, say what went wrong.
-            if trigger == Trigger::Manual {
+            if reports(&app, trigger) {
                 ask(
                     &app,
                     format!("Could not check for updates. Check your internet connection and try again.\n\n({e})"),
@@ -101,7 +115,11 @@ fn start(app: &AppHandle, trigger: Trigger, delay: Duration) {
                 );
             }
         }
-        app.state::<Checking>().0.store(false, Ordering::SeqCst);
+        let checking = app.state::<Checking>();
+        // Clear `running` first: a click landing between the two stores then
+        // starts its own (manual) check instead of being lost.
+        checking.running.store(false, Ordering::SeqCst);
+        checking.asked.store(false, Ordering::SeqCst);
     });
 }
 
@@ -129,14 +147,14 @@ async fn check_and_ask(app: &AppHandle, trigger: Trigger) -> tauri_plugin_update
     let current = app.package_info().version.to_string();
 
     let Some(update) = app.updater()?.check().await? else {
-        if trigger == Trigger::Manual {
+        if reports(app, trigger) {
             ask(app, format!("You're up to date. {name} {current} is the newest version."), "OK", None);
         }
         return Ok(());
     };
     // Never interrupt unsaved work; ask again next time Folio starts.
     if has_unsaved(app) {
-        if trigger == Trigger::Manual {
+        if reports(app, trigger) {
             ask(
                 app,
                 format!(
