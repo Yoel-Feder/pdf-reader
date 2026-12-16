@@ -114,6 +114,12 @@ export const FONT_FILES: Record<string, [string, string, string, string]> = {
 
 /** Name fragments (lower case, no spaces) and the Windows family that looks like them. */
 const LOOKALIKES: [RegExp, string][] = [
+  // Hebrew fonts first: their names can contain "arial" or "times" too.
+  [/david/, "David"],
+  [/frankruehl|frankruhl|guttmanfrank/, "Frank Ruehl"],
+  [/miriam|mriam/, "Miriam"],
+  [/narkis/, "Narkisim"],
+  [/gisha/, "Gisha"],
   [/arial|helvetica|liberationsans|nimbussans|roboto|opensans|lato|sourcesans|notosans|inter|dejavusans(?!mono)/, "Arial"],
   [/timesnewroman|times|liberationserif|nimbusrom|dejavuserif|minion|cmr\d|lmroman|garamond|notoserif/, "Times New Roman"],
   [/courier|liberationmono|nimbusmono|dejavusansmono|cmtt|sourcecode/, "Courier New"],
@@ -133,21 +139,66 @@ const LOOKALIKES: [RegExp, string][] = [
   [/lucidaconsole/, "Lucida Console"],
 ];
 
-/** The Windows font that best matches the PDF's font. */
-export function matchFont(facts: FontFacts | null, generic?: string): FontChoice {
+/** A font installed on this PC (from fonts.rs installed_fonts). */
+export interface InstalledFont { family: string; postscript: string; bold: boolean; italic: boolean; hebrew: boolean; file: string }
+
+let installed: InstalledFont[] = [];
+export function setInstalledFonts(list: InstalledFont[]) { installed = list; }
+export function installedFonts(): readonly InstalledFont[] { return installed; }
+
+const fontKey = (s: string) => s.replace(/^[A-Z]{6}\+/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The installed family that is the PDF's own font, by its name: the same
+ * PostScript name ("GuttmanFrank-Bold"), else the longest family name it
+ * starts with ("Guttman Frank" for "GuttmanFrank,Bold").
+ */
+export function installedFamily(baseFont: string, list: readonly InstalledFont[] = installed): string | null {
+  const key = fontKey(baseFont);
+  if (key.length < 3) return null;
+  const exact = list.find((f) => f.postscript && fontKey(f.postscript) === key);
+  if (exact) return exact.family;
+  let best: InstalledFont | null = null;
+  for (const f of list) {
+    const k = fontKey(f.family);
+    if (k.length >= 4 && key.startsWith(k) && (!best || k.length > fontKey(best.family).length)) best = f;
+  }
+  return best?.family ?? null;
+}
+
+/**
+ * The Windows font that best matches the PDF's font. For Hebrew text with an
+ * unknown font, a Hebrew serif (Frank Ruehl, the classic print look) or
+ * Arial: Times New Roman's Hebrew letters come out small and plain.
+ */
+export function matchFont(facts: FontFacts | null, generic?: string, hebrew = false, list: readonly InstalledFont[] = installed): FontChoice {
+  // The very font the PDF uses, when it is installed on this PC.
+  let family = facts?.baseFont ? installedFamily(facts.baseFont, list) ?? undefined : undefined;
   const key = (facts?.baseFont ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  let family = LOOKALIKES.find(([re]) => re.test(key))?.[1];
+  family ??= LOOKALIKES.find(([re]) => re.test(key))?.[1];
   if (!family) {
     if (facts?.fixedPitch || generic === "monospace") family = "Courier New";
-    else if (facts?.serif || generic === "serif") family = "Times New Roman";
-    else family = "Arial";
+    else if (facts?.serif || generic === "serif") {
+      if (!hebrew) family = "Times New Roman";
+      else {
+        // A Hebrew serif that is installed (when the list is known).
+        const has = (f: string) => !list.length || list.some((x) => x.file.toLowerCase() === FONT_FILES[f][0] + ".ttf");
+        family = ["Frank Ruehl", "David", "Narkisim"].find(has) ?? "Times New Roman";
+      }
+    } else family = "Arial";
   }
   return { family, bold: !!facts?.bold, italic: !!facts?.italic };
 }
 
-export function fontFile(c: FontChoice): string {
-  const files = FONT_FILES[c.family] ?? FONT_FILES.Arial;
-  return files[(c.bold ? 1 : 0) + (c.italic ? 2 : 0)] + ".ttf";
+export function fontFile(c: FontChoice, list: readonly InstalledFont[] = installed): string {
+  const files = FONT_FILES[c.family];
+  if (files) return files[(c.bold ? 1 : 0) + (c.italic ? 2 : 0)] + ".ttf";
+  // Another installed font: the file with the closest style.
+  const family = c.family.toLowerCase();
+  const all = list.filter((f) => f.family.toLowerCase() === family);
+  const pick = all.find((f) => f.bold === c.bold && f.italic === c.italic)
+    ?? all.find((f) => f.bold === c.bold) ?? all.find((f) => !f.bold && !f.italic) ?? all[0];
+  return pick?.file ?? FONT_FILES.Arial[(c.bold ? 1 : 0) + (c.italic ? 2 : 0)] + ".ttf";
 }
 
 // --- the page's text and fonts -------------------------------------------------

@@ -16,7 +16,7 @@ import { initSidebar, setSidebarDocument } from "./sidebar";
 import { initView, isReadingView, setReadingView } from "./view";
 import { ocrLines, pageHasNoText, recognizePage, renderOcrLayer, stopOcr } from "./ocr";
 import { onOcrText } from "./search";
-import { Edits, editsChanged, initAnnotate, isEditing, renderAnnotLayer, setAnnotDocument } from "./annotate";
+import { commitOpenEditor, Edits, editsChanged, initAnnotate, isEditing, renderAnnotLayer, setAnnotDocument } from "./annotate";
 import type { PageOp } from "./save-pdf";
 import { formsChanged, renderFormLayer } from "./forms";
 import { initSign } from "./sign";
@@ -202,6 +202,7 @@ function saveActive() {
 
 async function switchTo(tab: Tab) {
   if (tab === active) return;
+  commitOpenEditor(); // into the tab it was typed in, before that tab stops being active
   saveActive();
   active = tab;
   doc = tab.doc;

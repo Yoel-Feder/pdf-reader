@@ -48,6 +48,16 @@ export function bidiRuns(text: string): { text: string; rtl: boolean }[] {
 
 const MIRROR: Record<string, string> = { "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<" };
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * A right-to-left run reversed for drawing left to right: letter by letter,
+ * each with its vowel points and marks kept after it, brackets mirrored.
+ */
+export function visualOrder(text: string): string {
+  return [...graphemes.segment(text)].map((g) => MIRROR[g.segment] ?? g.segment).reverse().join("");
+}
+
 // --- writing --------------------------------------------------------------------
 
 /** Gets a Windows font file's bytes (null when it isn't available). */
@@ -62,6 +72,8 @@ const STANDARD_FALLBACK: Record<string, StandardFonts[]> = {
 export class Fonts {
   private cache = new Map<string, Promise<PDFFont | null>>();
   private parsed = new Map<string, { hasGlyphForCodePoint(cp: number): boolean } | null>();
+  /** Fonts whose layout tables make fontkit put right-to-left text in visual order itself. */
+  private ordersRtl = new WeakMap<PDFFont, boolean>();
 
   constructor(private pdf: PDFDocument, private load: FontLoader) {
     pdf.registerFontkit(fontkit);
@@ -87,7 +99,18 @@ export class Fonts {
       const face = this.parsed.get(file);
       if (face && cps.every((cp) => face.hasGlyphForCodePoint(cp))) {
         const f = await this.cache.get(file);
-        if (f) return f;
+        if (f) {
+          // fontkit reverses right-to-left runs only in its OpenType/AAT layout
+          // engines, which run only for fonts with GSUB, GPOS or morx tables.
+          // Many Hebrew fonts have none, and their text came out backwards.
+          if (!this.ordersRtl.has(f)) {
+            const t = face as unknown as { GSUB?: unknown; GPOS?: unknown; morx?: unknown };
+            let engine = false;
+            try { engine = !!(t.morx || t.GSUB || t.GPOS); } catch { engine = false; }
+            this.ordersRtl.set(f, engine);
+          }
+          return f;
+        }
       }
     }
     // No Windows fonts (not on Windows): PDF's built-in fonts, Latin letters only.
@@ -97,10 +120,21 @@ export class Fonts {
     const key = `std:${name}`;
     if (!this.cache.has(key)) this.cache.set(key, this.pdf.embedFont(name));
     const f = (await this.cache.get(key))!;
+    this.ordersRtl.set(f, false);
     try { f.encodeText(text); } catch {
       throw new Error("this text needs a Windows font that isn't available on this computer");
     }
     return f;
+  }
+
+  /**
+   * A run's characters in the order to hand to `font`: reading order where
+   * the font engine lays right-to-left text out itself, else already
+   * reversed (with brackets mirrored) so it reads right to left on the page.
+   */
+  glyphOrder(text: string, rtl: boolean, font: PDFFont): string {
+    if (!rtl || (RTL_CHAR.test(text) && this.ordersRtl.get(font))) return text;
+    return visualOrder(text);
   }
 }
 
@@ -131,8 +165,8 @@ export async function applyTextEdits(pdf: PDFDocument, annots: Annot[], load: Fo
       const runs = bidiRuns(text);
       const drawn: { text: string; font: PDFFont; width: number }[] = [];
       for (const r of runs) {
-        const t = r.rtl && !RTL_CHAR.test(r.text) ? [...r.text].reverse().map((c) => MIRROR[c] ?? c).join("") : r.text;
-        const font = await fonts.forText(e.font, t);
+        const font = await fonts.forText(e.font, r.text);
+        const t = fonts.glyphOrder(r.text, r.rtl, font);
         drawn.push({ text: t, font, width: font.widthOfTextAtSize(t, e.size) });
       }
       const total = drawn.reduce((s, d) => s + d.width, 0);
@@ -149,8 +183,8 @@ export async function applyTextEdits(pdf: PDFDocument, annots: Annot[], load: Fo
 async function layoutLine(fonts: Fonts, choice: FontChoice, text: string, size: number) {
   const drawn: { text: string; font: PDFFont; width: number }[] = [];
   for (const r of bidiRuns(text)) {
-    const t = r.rtl && !RTL_CHAR.test(r.text) ? [...r.text].reverse().map((c) => MIRROR[c] ?? c).join("") : r.text;
-    const font = await fonts.forText(choice, t);
+    const font = await fonts.forText(choice, r.text);
+    const t = fonts.glyphOrder(r.text, r.rtl, font);
     drawn.push({ text: t, font, width: font.widthOfTextAtSize(t, size) });
   }
   return { drawn, width: drawn.reduce((s, d) => s + d.width, 0) };

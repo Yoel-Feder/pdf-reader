@@ -1,7 +1,7 @@
 import type { PageViewport, PDFPageProxy } from "pdfjs-dist";
 import { mergeLines, type Box } from "./merge-lines";
 import { askSignature, renderText, type InkImage } from "./sign";
-import { coverBox, findRun, lineBelow, matchFont, pageText, removeBox, runFont, sampleColors } from "./text-edit";
+import { coverBox, findRun, FONT_FILES, installedFamily, installedFonts, lineBelow, matchFont, pageText, removeBox, runFont, sampleColors } from "./text-edit";
 import { boxHeight, boxWidth, cssFamily, lineAlign, startsRtl, wrapLines, LINE_HEIGHT, FIRST_BASELINE, PAD, TEXTBOX_FONTS, type TextBox, type TextBoxStyle, type Align } from "./textbox";
 
 export { mergeLines };
@@ -234,6 +234,13 @@ let selectedId: number | null = null;
 let pop: HTMLDivElement | null = null;
 /** The pointer press that closed a popover; it should do nothing else. */
 let closingPress: PointerEvent | null = null;
+/** Closes the open editor (line edit, text box, typed text), keeping what was typed. */
+let closeEditor: (() => void) | null = null;
+export function commitOpenEditor() {
+  const close = closeEditor;
+  closeEditor = null;
+  close?.();
+}
 /** The signature waiting to be placed with the Sign tool. */
 let pendingSignature: InkImage | null = null;
 
@@ -292,6 +299,7 @@ export function initAnnotate(h: Host) {
 
 /** Show the annotations of another document (or none). */
 export function setAnnotDocument(next: Edits | null) {
+  commitOpenEditor();
   closePopover();
   edits = next;
   viewports.clear();
@@ -307,7 +315,7 @@ function setEditing(on: boolean) {
   editBar.hidden = !editing;
   editBtn.setAttribute("aria-pressed", String(editing));
   document.body.classList.toggle("editing", editing);
-  if (!editing) closePopover();
+  if (!editing) { commitOpenEditor(); closePopover(); }
   void setTool(editing ? (tool === "select" || tool === "sign" ? "highlight" : tool) : "select");
   window.dispatchEvent(new Event("resize")); // the page area changed height
 }
@@ -319,6 +327,7 @@ async function setTool(t: Tool) {
     pendingSignature = sig;
   }
   tool = t;
+  commitOpenEditor();
   closePopover();
   for (const b of toolButtons) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
   host.pagesEl.dataset.tool = editing ? t : "";
@@ -466,7 +475,7 @@ function drawAnnot(g: SVGGElement, a: Annot, vp: PageViewport) {
     g.append(el("polygon", { points: pts(corners), fill: css(e.bg), class: "hit" }));
     const [ax, ay] = toView(vp, [e.rtl ? e.right : e.x, e.baseline]);
     const t = el("text", {
-      x: ax, y: ay, fill: css(a.color), "font-size": e.size * vp.scale, "font-family": `"${e.font.family}", sans-serif`,
+      x: ax, y: ay, fill: css(a.color), "font-size": e.size * vp.scale, "font-family": `"${cssFamily(e.font.family)}", sans-serif`,
       "font-weight": e.font.bold ? 700 : 400, "font-style": e.font.italic ? "italic" : "normal", direction: e.rtl ? "rtl" : "ltr",
     });
     if (vp.rotation % 360) t.setAttribute("transform", `rotate(${vp.rotation} ${ax} ${ay})`);
@@ -560,7 +569,11 @@ function markSelection() {
 const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 
 function onPagePointerDown(e: PointerEvent) {
-  if (!editing || !edits || e.button !== 0 || e === closingPress) return;
+  if (!editing || !edits || e.button !== 0) return;
+  // A press anywhere else on the pages finishes the open editor first, so the
+  // press can go on to pick another line (it used to be swallowed).
+  commitOpenEditor();
+  if (e === closingPress) return;
   const target = e.target as Element;
   const hit = target.closest?.<SVGGElement>("[data-annot]");
   if (hit && tool !== "ink") {
@@ -679,6 +692,7 @@ function editText(n: number, div: HTMLElement, vp: PageViewport, x: number, y: n
   const commit = () => {
     if (done) return;
     done = true;
+    if (closeEditor === commit) closeEditor = null;
     box.remove();
     if (!edits) return;
     const text = box.value.replace(/\s+$/, "");
@@ -709,6 +723,8 @@ function editText(n: number, div: HTMLElement, vp: PageViewport, x: number, y: n
     if (e.key === "Escape" || (e.key === "Enter" && e.ctrlKey)) box.blur();
   });
   box.addEventListener("pointerdown", (e) => e.stopPropagation());
+  commitOpenEditor();
+  closeEditor = commit;
   div.append(box);
   fit();
   setTimeout(() => box.focus(), 0);
@@ -754,7 +770,10 @@ async function openLineEditor(n: number, at: Pt | null, existing: Annot | null) 
     const before = list.annots.find((a) => a.kind === "textedit" && a.page === n && a.edit && overlap(a.edit.remove, box));
     if (before) return openLineEditor(n, null, before);
     host.setStatus("Matching the font…");
-    const facts = await runFont(host.docBytes(), n - 1, run).catch(() => null);
+    const [facts] = await Promise.all([
+      runFont(host.docBytes(), n - 1, run).catch(() => null),
+      import("./save-pdf").then((m) => m.loadInstalledFonts()),
+    ]);
     const cover = coverBox(run);
     // Sample the colours from the page as drawn now (it may have been redrawn meanwhile).
     const now = pageDiv(n), nowVp = viewports.get(n);
@@ -762,10 +781,16 @@ async function openLineEditor(n: number, at: Pt | null, existing: Annot | null) 
     const colors = canvas && nowVp ? sampleColors(canvas, screenRect(nowVp, cover), now!.clientWidth) : { text: [0, 0, 0] as Rgb, bg: [1, 1, 1] as Rgb };
     e = {
       text: run.text, original: run.text, x: run.x0, right: run.x1, baseline: run.baseline, size: run.size,
-      font: matchFont(facts, run.generic), rtl: run.rtl, remove: box, cover, bg: colors.bg,
+      font: matchFont(facts, run.generic, HEBREW.test(run.text)), rtl: run.rtl, remove: box, cover, bg: colors.bg,
     };
     color = colors.text;
-    host.setStatus(`${e.font.family}${e.font.bold ? " Bold" : ""}${e.font.italic ? " Italic" : ""}, ${Math.round(e.size * 10) / 10} pt. Enter to finish, Esc to cancel.`);
+    const used = `${e.font.family}${e.font.bold ? " Bold" : ""}${e.font.italic ? " Italic" : ""}, ${Math.round(e.size * 10) / 10} pt`;
+    // Say so when the PDF's own font isn't on this PC (embedded fonts are only partial copies).
+    const own = (facts?.baseFont ?? "").replace(/^[A-Z]{6}\+/, "");
+    const missing = own && installedFonts().length > 0 && !installedFamily(own);
+    host.setStatus(missing
+      ? `This text's font, ${own}, isn't installed on this PC, so Folio is using ${used}. You can pick another font in the toolbar.`
+      : `${used}. Enter to finish, Esc to cancel.`);
   }
   // The page may have been redrawn (zoom, resize) while the font was looked up.
   const pageEl = pageDiv(n);
@@ -775,62 +800,145 @@ async function openLineEditor(n: number, at: Pt | null, existing: Annot | null) 
 }
 
 function openInput(n: number, div: HTMLElement, vp: PageViewport, list: Edits, e: TextEdit, color: Rgb, existing: Annot | null) {
-
-  const sizePx = e.size * vp.scale;
-  const font = `${e.font.italic ? "italic " : ""}${e.font.bold ? 700 : 400} ${sizePx}px "${e.font.family}", sans-serif`;
+  // The font and size can be changed with the bar above the line.
+  let style = { ...e.font, size: e.size };
   const [x0, y0, x1, y1] = e.cover;
-  const minW = (x1 - x0) * vp.scale, h = (y1 - y0) * vp.scale;
+  const minW = (x1 - x0) * vp.scale;
   const input = document.createElement("input");
   input.className = "text-edit line-edit";
   input.value = e.text;
   input.dir = e.rtl ? "rtl" : "ltr";
   input.spellcheck = false;
   input.setAttribute("aria-label", "Edit this line of text");
-  Object.assign(input.style, { font, color: css(color), background: css(e.bg), height: `${h}px`, lineHeight: `${h}px`, transform: `rotate(${vp.rotation}deg)`, transformOrigin: "0 0" });
+  Object.assign(input.style, { color: css(color), background: css(e.bg), transform: `rotate(${vp.rotation}deg)`, transformOrigin: "0 0" });
   const measure = document.createElement("canvas").getContext("2d")!;
-  measure.font = font;
-  const fit = () => {
+  const apply = () => {
+    const sizePx = style.size * vp.scale;
+    const font = `${style.italic ? "italic " : ""}${style.bold ? 700 : 400} ${sizePx}px "${cssFamily(style.family)}", sans-serif`;
+    // As tall as the line's cover box, or the new size if that is bigger.
+    const h = Math.max((y1 - y0) * vp.scale, sizePx * 1.1);
+    measure.font = font;
     const w = Math.max(minW, measure.measureText(input.value).width + sizePx * 0.6);
     // Grow to the right, or to the left for right-to-left text.
-    const [left, top] = vp.convertToViewportPoint(e.rtl ? x1 - w / vp.scale : x0, y1);
-    Object.assign(input.style, { width: `${w}px`, left: `${left}px`, top: `${top}px` });
+    const [left, top] = vp.convertToViewportPoint(e.rtl ? x1 - w / vp.scale : x0, y0 + h / vp.scale);
+    Object.assign(input.style, { font, height: `${h}px`, lineHeight: `${h}px`, width: `${w}px`, left: `${left}px`, top: `${top}px` });
   };
+  const bar = lineBar(e.rtl, style, (next) => {
+    style = next;
+    apply();
+    input.focus();
+  });
   let done = false;
   const finish = (keep: boolean) => {
     if (done) return;
     done = true;
     lineEditing = false;
+    if (closeEditor === commit) closeEditor = null;
     input.remove();
+    bar.remove();
+    hintEl.hidden = false;
     if (!keep || edits !== list) return;
     const text = input.value.replace(/\s+$/, "");
+    const font = { family: style.family, bold: style.bold, italic: style.italic };
+    const base = existing?.edit ?? e;
+    const restyled = font.family !== base.font.family || font.bold !== base.font.bold || font.italic !== base.font.italic || style.size !== base.size;
     if (existing?.edit) {
-      if (text === existing.edit.text) return;
-      if (text === existing.edit.original) list.remove(existing.id);
-      else {
-        list.checkpoint();
-        existing.edit = { ...existing.edit, text };
-      }
+      if (text === existing.edit.text && !restyled) return;
+      // Typed back to how it was: no change left.
+      if (text === existing.edit.original && !restyled) { list.remove(existing.id); changed([n]); return; }
+      list.checkpoint();
+      existing.edit = { ...existing.edit, text, font, size: style.size };
     } else {
-      if (text === e.text) return;
-      list.add({ page: n, kind: "textedit", color, edit: { ...e, text } });
+      if (text === e.text && !restyled) return;
+      list.add({ page: n, kind: "textedit", color, edit: { ...e, text, font, size: style.size } });
     }
     changed([n]);
     host.setStatus("Text changed. Save to keep it; Ctrl+Z undoes it.");
   };
-  input.addEventListener("input", fit);
-  input.addEventListener("blur", () => finish(true));
-  input.addEventListener("keydown", (ev) => {
+  const commit = () => finish(true);
+  // Moving to the font bar keeps the line open.
+  const leftBoth = () => setTimeout(() => { if (!bar.contains(document.activeElement) && document.activeElement !== input) finish(true); }, 0);
+  input.addEventListener("input", apply);
+  input.addEventListener("blur", leftBoth);
+  bar.addEventListener("focusout", leftBoth);
+  const keys = (ev: KeyboardEvent) => {
     ev.stopPropagation();
-    if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+    if (ev.key === "Enter" && ev.target === input) { ev.preventDefault(); finish(true); }
     else if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
-  });
+  };
+  input.addEventListener("keydown", keys);
+  bar.addEventListener("keydown", keys);
   input.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  commitOpenEditor();
+  closeEditor = commit;
   div.append(input);
-  fit();
+  // The bar sits in the edit toolbar, in place of the hint, so it never covers
+  // the lines around the one being edited.
+  hintEl.hidden = true;
+  hintEl.after(bar);
+  apply();
   setTimeout(() => {
     input.focus();
     input.select();
   }, 0);
+}
+
+/** Fonts offered for a changed line: ones with Hebrew letters first for right-to-left text. */
+const HEBREW = /[\u0590-\u05FF\uFB1D-\uFB4F]/;
+const HEBREW_FONTS = ["David", "Frank Ruehl", "Miriam", "Narkisim", "Gisha", "Arial", "Times New Roman", "Tahoma", "Segoe UI", "Courier New"];
+
+/** The small bar above a line being edited: font, size, bold, italic. */
+function lineBar(rtl: boolean, start: { family: string; bold: boolean; italic: boolean; size: number }, onChange: (s: typeof start) => void): HTMLDivElement {
+  let s = { ...start };
+  const bar = document.createElement("div");
+  bar.className = "textbox-bar line-bar";
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "Font of the line being edited");
+  bar.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  const font = document.createElement("select");
+  font.title = "Font";
+  // Then every other font installed on this PC (with Hebrew letters, for Hebrew).
+  const extra = installedFonts().filter((f) => !rtl || f.hebrew).map((f) => f.family).sort((a, b) => a.localeCompare(b));
+  const families = [...new Set([...(rtl ? HEBREW_FONTS : Object.keys(FONT_FILES)), ...extra])];
+  if (!families.includes(s.family)) families.unshift(s.family);
+  for (const f of families) {
+    const o = document.createElement("option");
+    o.value = f;
+    o.textContent = f;
+    o.style.fontFamily = `"${cssFamily(f)}"`;
+    font.append(o);
+  }
+  font.value = s.family;
+  font.addEventListener("change", () => { s = { ...s, family: font.value }; onChange({ ...s }); });
+  const size = document.createElement("input");
+  size.type = "number";
+  size.min = "4";
+  size.max = "200";
+  size.step = "0.5";
+  size.value = String(Math.round(s.size * 10) / 10);
+  size.title = "Size (points)";
+  size.addEventListener("change", () => {
+    const v = Math.min(200, Math.max(4, Number(size.value) || s.size));
+    size.value = String(v);
+    s = { ...s, size: v };
+    onChange({ ...s });
+  });
+  const toggle = (label: string, title: string, key: "bold" | "italic") => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.title = title;
+    b.className = `tb-${key}`;
+    b.setAttribute("aria-pressed", String(s[key]));
+    b.addEventListener("pointerdown", (ev) => ev.preventDefault());
+    b.addEventListener("click", () => { s = { ...s, [key]: !s[key] }; b.setAttribute("aria-pressed", String(s[key])); onChange({ ...s }); });
+    return b;
+  };
+  const hint = document.createElement("span");
+  hint.className = "line-bar-hint";
+  hint.textContent = "Enter to finish · Esc to cancel";
+  bar.append(font, size, toggle("B", "Bold", "bold"), toggle("I", "Italic", "italic"), hint);
+  return bar;
 }
 
 const overlap = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
@@ -1238,8 +1346,11 @@ async function addLineHere(n: number, at: Pt): Promise<boolean> {
   const vp = viewports.get(n);
   if (!vp || screenAngle(vp) !== 0) return false;
   const { run } = below;
-  const facts = await runFont(host.docBytes(), n - 1, run).catch(() => null);
-  const font = matchFont(facts, run.generic);
+  const [facts] = await Promise.all([
+    runFont(host.docBytes(), n - 1, run).catch(() => null),
+    import("./save-pdf").then((m) => m.loadInstalledFonts()),
+  ]);
+  const font = matchFont(facts, run.generic, HEBREW.test(run.text));
   const now = pageDiv(n), nowVp = viewports.get(n);
   const canvas = now?.querySelector("canvas");
   const colors = canvas && nowVp ? sampleColors(canvas, screenRect(nowVp, coverBox(run)), now!.clientWidth) : { text: [0, 0, 0] as Rgb, bg: [1, 1, 1] as Rgb };
@@ -1307,6 +1418,7 @@ function openTextBoxEditor(n: number, start: TextBox, startColor: Rgb, existing:
     if (done) return;
     done = true;
     boxEditing = false;
+    if (closeEditor === finish) closeEditor = null;
     area.remove();
     bar.remove();
     if (edits !== list) return;
@@ -1340,6 +1452,7 @@ function openTextBoxEditor(n: number, start: TextBox, startColor: Rgb, existing:
     if (ev.key === "Escape" || (ev.key === "Enter" && ev.ctrlKey)) { ev.preventDefault(); finish(); }
   });
   area.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  closeEditor = finish;
   div.append(area, bar);
   apply();
   const [x, y] = toView(vp, tb.at);

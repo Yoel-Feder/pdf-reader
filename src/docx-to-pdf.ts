@@ -166,7 +166,7 @@ export async function docxToPdf(bytes: Uint8Array, load: FontLoader): Promise<Ui
       y -= lineH;
       const xs = placeLine(line, rtlPara, left, right);
       line.forEach((p, i) => {
-        if (!p.space) page.drawText(p.text, { x: xs[i], y: y + b.size * 0.25, size: p.size, font: p.font, color: rgb(0.1, 0.1, 0.1) });
+        if (!p.space) page.drawText(fonts.glyphOrder(p.text, p.rtl, p.font), { x: xs[i], y: y + b.size * 0.25, size: p.size, font: p.font, color: rgb(0.1, 0.1, 0.1) });
       });
     }
   }
