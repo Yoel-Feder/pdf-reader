@@ -321,12 +321,12 @@ body.editing .annot.image { cursor: move; }
 .annot.textedit text { pointer-events: none; }
 #pages[data-tool="text"] .textLayer, #pages[data-tool="sign"] .textLayer { pointer-events: none; }
 
-#sign-dialog, #create-dialog, #compress-dialog, #password-dialog, #protect-dialog {
+#sign-dialog, #create-dialog, #compress-dialog, #password-dialog, #protect-dialog, #booklet-dialog {
   width: min(560px, 92vw); padding: 18px; border: none; border-radius: 16px; box-shadow: var(--shadow);
   background: var(--surface); color: var(--ink);
 }
-#sign-dialog::backdrop, #create-dialog::backdrop, #compress-dialog::backdrop, #password-dialog::backdrop, #protect-dialog::backdrop { background: rgba(20, 16, 24, 0.35); }
-#sign-dialog h2, #create-dialog h2, #compress-dialog h2, #password-dialog h2, #protect-dialog h2 { margin: 0 0 12px; font-size: 17px; }
+#sign-dialog::backdrop, #create-dialog::backdrop, #compress-dialog::backdrop, #password-dialog::backdrop, #protect-dialog::backdrop, #booklet-dialog::backdrop { background: rgba(20, 16, 24, 0.35); }
+#sign-dialog h2, #create-dialog h2, #compress-dialog h2, #password-dialog h2, #protect-dialog h2, #booklet-dialog h2 { margin: 0 0 12px; font-size: 17px; }
 .sign-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
 .sign-tabs button {
   border: none; border-radius: 8px; padding: 6px 14px; background: transparent; cursor: pointer; font-weight: 600; color: var(--muted);
@@ -452,6 +452,14 @@ body.editing .thumb { cursor: grab; }
 .cmp-new { background: rgba(67, 176, 42, .35); }
 .cmp-mark.current { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (max-width: 1000px) { .cmp-body { grid-template-columns: 220px 1fr 1fr; } .cmp-sync { display: none; } }
+
+/* Booklet printing */
+.booklet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.booklet-grid select { display: block; width: 100%; height: 38px; margin-top: 4px; padding: 0 8px; font: inherit; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); }
+#booklet-sheets { width: 52px; padding: 2px 4px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.check[hidden] { display: none; }
+.booklet-summary { margin: 12px 0 0; font-size: 13px; }
+.toolbar .menu button kbd { margin-left: auto; }
 
 /* Text boxes */
 .annot.textbox .frame { fill: transparent; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: all; }

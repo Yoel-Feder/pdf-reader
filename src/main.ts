@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { initBookletDialog } from "./booklet-dialog";
 import { loadPdfjs, openDocument, passwordProblem, warmUpPdfjs } from "./pdf";
 import { askPassword, askProtection } from "./protect-ui";
 import { renderTextLayer } from "./text-layer";
@@ -1096,7 +1097,7 @@ ocrBtn.addEventListener("click", () => void runOcr());
 $("welcome-open").addEventListener("click", () => void pickAndOpen());
 $("find-btn").addEventListener("click", () => openFind());
 $("compare-btn").addEventListener("click", () => void compareWith());
-exportMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleExportMenu(); });
+exportMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePrintMenu(false); toggleExportMenu(); });
 $("export-word-btn").addEventListener("click", () => { toggleExportMenu(false); void exportWord(); });
 $("export-xlsx").addEventListener("click", () => { toggleExportMenu(false); void exportOffice("xlsx"); });
 $("export-pptx").addEventListener("click", () => { toggleExportMenu(false); void exportOffice("pptx"); });
@@ -1107,7 +1108,37 @@ $("export-unprotect").addEventListener("click", () => { toggleExportMenu(false);
 $("export-compress").addEventListener("click", () => { toggleExportMenu(false); if (active) compressDialog.showModal(); });
 document.addEventListener("click", () => toggleExportMenu(false));
 $("share-btn").addEventListener("click", () => void share());
-$("print-btn").addEventListener("click", () => void print());
+const printMenu = $<HTMLDivElement>("print-menu");
+const printBtn = $<HTMLButtonElement>("print-btn");
+function togglePrintMenu(open = printMenu.hidden) {
+  printMenu.hidden = !open;
+  printBtn.setAttribute("aria-expanded", String(open));
+}
+printBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleExportMenu(false); togglePrintMenu(); });
+document.addEventListener("click", () => togglePrintMenu(false));
+$("print-normal").addEventListener("click", () => { togglePrintMenu(false); void print(); });
+const openBooklet = initBookletDialog({
+  doc: () => (active ? active.doc : null),
+  bytes: () => currentBytes(active!),
+  name: () => active?.name ?? "document.pdf",
+  run: (task, what) => runExclusive(task, what),
+  print: async (bytes, pages, size) => {
+    const sheets = await openDocument(bytes);
+    try {
+      const { printDocument } = await import("./print");
+      await printDocument(sheets, (n, total) => setStatus(`Preparing to print: sheet side ${n} of ${total}…`), { pages, size });
+      setStatus("");
+    } finally {
+      void sheets.loadingTask.destroy();
+    }
+  },
+  save: async (bytes, suggestedName) => {
+    const path = await invoke<string | null>("pick_save_pdf", { suggestedName });
+    return path ? invoke<string>("write_pdf", bytes) : null;
+  },
+  setStatus,
+});
+$("print-booklet").addEventListener("click", () => { togglePrintMenu(false); openBooklet(); });
 $("save-btn").addEventListener("click", () => void save(false));
 $("save-as-btn").addEventListener("click", () => void save(true));
 pageInput.addEventListener("change", () => goTo(Number(pageInput.value)));
@@ -1127,7 +1158,7 @@ viewer.addEventListener("scroll", () => {
 window.addEventListener("pagehide", saveActive);
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { toggleExportMenu(false); togglePagesMenu(false); }
+  if (e.key === "Escape") { toggleExportMenu(false); togglePrintMenu(false); togglePagesMenu(false); }
   if (e.ctrlKey && e.key.toLowerCase() === "w") { e.preventDefault(); if (active) void closeTab(active); return; }
   if (e.ctrlKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
     e.preventDefault();

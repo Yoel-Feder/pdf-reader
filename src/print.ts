@@ -12,19 +12,37 @@ import { scaleWithinPixels } from "./raster";
 const DPI = 150;
 const area = document.getElementById("print-area") as HTMLDivElement;
 let urls: string[] = [];
+/** Sets the sheet size while a booklet prints, so the print window starts in landscape. */
+// A constructed style sheet, because the app's content policy blocks <style> elements.
+let pageStyle: CSSStyleSheet | null = null;
 
 function clear() {
   for (const u of urls) URL.revokeObjectURL(u);
   urls = [];
   area.replaceChildren();
+  if (pageStyle) document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== pageStyle);
+  pageStyle = null;
+}
+
+export interface PrintOptions {
+  /** Only these pages (1-based), in this order. */
+  pages?: number[];
+  /** Paper size and orientation for the print window, e.g. "A4 landscape". */
+  size?: string;
 }
 window.addEventListener("afterprint", clear);
 
-export async function printDocument(doc: PDFDocumentProxy, progress: (n: number, total: number) => void) {
+export async function printDocument(doc: PDFDocumentProxy, progress: (n: number, total: number) => void, options: PrintOptions = {}) {
   clear();
+  if (options.size && /^[a-z0-9 ]+$/i.test(options.size)) {
+    pageStyle = new CSSStyleSheet();
+    pageStyle.replaceSync(`@page { size: ${options.size}; margin: 0; }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, pageStyle];
+  }
   const { AnnotationMode } = await loadPdfjs();
-  for (let n = 1; n <= doc.numPages; n++) {
-    progress(n, doc.numPages);
+  const list = options.pages ?? Array.from({ length: doc.numPages }, (_, i) => i + 1);
+  for (const [i, n] of list.entries()) {
+    progress(i + 1, list.length);
     const page = await doc.getPage(n);
     const base = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: scaleWithinPixels(base.width, base.height, DPI / 72) });
