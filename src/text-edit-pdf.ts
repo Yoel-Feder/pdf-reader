@@ -168,7 +168,9 @@ export async function applyTextBoxes(pdf: PDFDocument, annots: Annot[], load: Fo
     if (!page) continue;
     const choice: FontChoice = { family: tb.family, bold: tb.bold, italic: tb.italic };
     const lines = await Promise.all(tb.lines.map((l) => layoutLine(fonts, choice, l, tb.size)));
-    const width = tb.width ?? Math.max(tb.size, ...lines.map((l) => l.width));
+    // A saved line can come out a little wider than on screen (font hinting, a fallback
+    // font for some letters); widen the box rather than let text stick out of its background.
+    const width = Math.max(tb.width ?? 0, tb.size, ...lines.map((l) => l.width));
     const { u, d } = axes(tb.angle);
     if (tb.bg || tb.border) {
       const h = boxHeight(tb);
