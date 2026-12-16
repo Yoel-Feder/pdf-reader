@@ -45,7 +45,11 @@ export function flattenAnnotations(pdf: PDFDocument) {
     if (!ops.length) continue;
     const start = pdf.context.register(pdf.context.stream("q"));
     const end = pdf.context.register(pdf.context.stream("Q\n" + ops.join("\n")));
-    page.node.wrapContentStreams(start, end);
+    // A page with no content yet has nothing to wrap: just add both.
+    if (!page.node.wrapContentStreams(start, end)) {
+      page.node.addContentStream(start);
+      page.node.addContentStream(end);
+    }
     page.node.delete(PDFName.of("Annots"));
   }
 }
@@ -94,6 +98,11 @@ export async function makeBooklet(bytes: Uint8Array, o: BookletOptions): Promise
 
   const out = await PDFDocument.create();
   const used = [...new Set(pages)];
+  // pdf-lib can't copy a page with no content at all (a blank page some tools write); give it an empty one.
+  for (const n of used) {
+    const node = srcPages[n - 1].node;
+    if (!node.Contents()) node.set(PDFName.of("Contents"), src.context.register(src.context.stream("")));
+  }
   const embedded = await out.embedPages(used.map((n) => srcPages[n - 1]), used.map((n) => box(srcPages[n - 1])));
   const byNumber = new Map(used.map((n, i) => [n, { page: srcPages[n - 1], emb: embedded[i] }]));
 

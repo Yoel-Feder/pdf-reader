@@ -113,7 +113,7 @@ export function initBookletDialog(host: BookletHost) {
       if (which === "backs" && reverse.checked) pages = pages!.reverse();
       await host.print(booklet.bytes, pages, size);
       if (which === "fronts") {
-        host.setStatus("When the fronts are printed, put the stack back in the tray to print on the other side, then click Print backs.");
+        host.setStatus("When the fronts are printed, put the stack back in the tray to print on the other side, then click Print backs. Not sure which way round? Try the first sheet on its own first.");
         backsBtn.hidden = false;
         update();
         dialog.showModal();

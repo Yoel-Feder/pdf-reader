@@ -1158,7 +1158,7 @@ viewer.addEventListener("scroll", () => {
 window.addEventListener("pagehide", saveActive);
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { toggleExportMenu(false); togglePagesMenu(false); }
+  if (e.key === "Escape") { toggleExportMenu(false); togglePrintMenu(false); togglePagesMenu(false); }
   if (e.ctrlKey && e.key.toLowerCase() === "w") { e.preventDefault(); if (active) void closeTab(active); return; }
   if (e.ctrlKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
     e.preventDefault();

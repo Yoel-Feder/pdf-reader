@@ -102,3 +102,96 @@ describe("makeBooklet", () => {
     expect((await read(4)).map((i) => i.s)).toEqual(["Page 4"]);
   });
 });
+
+describe("makeBooklet with other PDFs", () => {
+  /** A page made the way most PDF tools write them: one content stream, not an array. */
+  function rawPage(pdf: PDFDocument, content: string | null, extra: Record<string, unknown> = {}) {
+    const font = pdf.context.obj({ Type: "Font", Subtype: "Type1", BaseFont: "Helvetica" });
+    const dict: Record<string, unknown> = { Type: "Page", MediaBox: [0, 0, 400, 600], Resources: { Font: { F1: font } }, ...extra };
+    if (content != null) dict.Contents = pdf.context.register(pdf.context.stream(content));
+    const ref = pdf.context.register(pdf.context.obj(dict as never));
+    pdf.catalog.Pages().pushLeafNode(ref);
+    return ref;
+  }
+  const annot = (pdf: PDFDocument, text: string, rect: number[], extra: Record<string, unknown> = {}) => {
+    const ap = pdf.context.register(pdf.context.stream(`BT /F1 10 Tf 2 4 Td (${text}) Tj ET`, {
+      Type: "XObject", Subtype: "Form", BBox: [0, 0, rect[2] - rect[0], rect[3] - rect[1]],
+      Resources: { Font: { F1: pdf.context.obj({ Type: "Font", Subtype: "Type1", BaseFont: "Helvetica" }) } },
+    }));
+    return { ap, ref: pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "FreeText", Rect: rect, F: 4, AP: { N: ap }, ...extra } as never)) };
+  };
+
+  it("keeps printable annotations on single-stream and empty pages, skips hidden ones, uses check box states", async () => {
+    const pdf = await PDFDocument.create();
+    const a1 = annot(pdf, "OnSingle", [50, 300, 200, 320]);
+    const hidden = annot(pdf, "NotPrinted", [50, 200, 200, 220], { F: 0 });
+    rawPage(pdf, "BT /F1 14 Tf 40 550 Td (Single stream) Tj ET", { Annots: [a1.ref, hidden.ref] });
+    const a2 = annot(pdf, "OnEmpty", [50, 300, 200, 320]);
+    rawPage(pdf, null, { Annots: [a2.ref] });
+    // A check box: the appearance to print is the one named by /AS.
+    const on = annot(pdf, "Ticked", [50, 300, 200, 320]).ap;
+    const off = annot(pdf, "Unticked", [50, 300, 200, 320]).ap;
+    const box = pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Widget", Rect: [50, 300, 200, 320], F: 4, AS: "Yes", AP: { N: { Yes: on, Off: off } } } as never));
+    rawPage(pdf, "BT /F1 14 Tf 40 550 Td (Form page) Tj ET", { Annots: [box] });
+    rawPage(pdf, "BT /F1 14 Tf 40 550 Td (Last) Tj ET");
+
+    const result = await makeBooklet(await pdf.save({ addDefaultPage: false }), {
+      rtl: false, paper: "letter", pages: range(4), backCoverLast: false, sheetsPerBooklet: 0, foldMarks: false, gutter: 28,
+    });
+    const doc = await getDocument({ data: result.bytes, useWorkerFetch: false }).promise;
+    const words: string[] = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      expect(page.view.slice(2)).toEqual([792, 612]);
+      words.push(...((await page.getTextContent()).items as TextItem[]).map((i) => i.str).filter((s) => s.trim()));
+    }
+    expect(words).toEqual(expect.arrayContaining(["Single stream", "OnSingle", "OnEmpty", "Form page", "Ticked", "Last"]));
+    expect(words).not.toContain("NotPrinted");
+    expect(words).not.toContain("Unticked");
+  });
+
+  it("uses the crop box and turns 180° and 270° pages upright", async () => {
+    const pdf = await PDFDocument.create();
+    rawPage(pdf, "BT /F1 14 Tf 140 550 Td (Cropped top) Tj ET", { CropBox: [100, 100, 400, 600] });
+    rawPage(pdf, "BT /F1 14 Tf 40 550 Td (Upside) Tj ET", { Rotate: 180 });
+    rawPage(pdf, "BT /F1 14 Tf 40 550 Td (Sideways) Tj ET", { Rotate: 270 });
+    rawPage(pdf, "BT /F1 14 Tf 40 550 Td (Four) Tj ET");
+    const result = await makeBooklet(await pdf.save({ addDefaultPage: false }), {
+      rtl: false, paper: "a4", pages: range(4), backCoverLast: false, sheetsPerBooklet: 0, foldMarks: false, gutter: 0,
+    });
+    const doc = await getDocument({ data: result.bytes, useWorkerFetch: false }).promise;
+    const items = async (n: number) => ((await (await doc.getPage(n)).getTextContent()).items as TextItem[]).filter((i) => i.str.trim());
+    // Sheet 1 front: 4 | 1. Page 1's text sits near the top of its half, inside the sheet.
+    const cropped = (await items(1)).find((i) => i.str === "Cropped top")!;
+    expect(cropped.transform[4]).toBeGreaterThan(421);
+    expect(cropped.transform[5]).toBeGreaterThan(450);
+    expect(cropped.transform[5]).toBeLessThan(595.28);
+    // Sheet 1 back: 2 | 3. Page 2 is upside down in the file, so on the sheet its text runs right to left near the bottom.
+    const back = await items(2);
+    const upside = back.find((i) => i.str === "Upside")!;
+    expect(upside.transform[0]).toBeLessThan(0);
+    expect(upside.transform[4]).toBeGreaterThan(0);
+    expect(upside.transform[4]).toBeLessThan(421);
+    expect(upside.transform[5]).toBeLessThan(150);
+    const sideways = back.find((i) => i.str === "Sideways")!;
+    expect(sideways.transform[4]).toBeGreaterThan(421);
+    expect(sideways.transform[4]).toBeLessThan(841.89);
+    expect(sideways.transform[5]).toBeGreaterThan(0);
+    expect(sideways.transform[5]).toBeLessThan(595.28);
+  });
+
+  it("copes with blank pages that have no content at all", async () => {
+    const pdf = await PDFDocument.create();
+    rawPage(pdf, "BT /F1 14 Tf 40 550 Td (Cover) Tj ET");
+    rawPage(pdf, null);
+    const result = await makeBooklet(await pdf.save({ addDefaultPage: false }), {
+      rtl: true, paper: "a4", pages: range(2), backCoverLast: true, sheetsPerBooklet: 0, foldMarks: true, gutter: 0,
+    });
+    expect(result.sheets).toBe(1);
+    const doc = await getDocument({ data: result.bytes, useWorkerFetch: false }).promise;
+    expect(doc.numPages).toBe(2);
+    // Bound on the right, the front cover is left of the fold when the sheet lies open.
+    const cover = ((await (await doc.getPage(1)).getTextContent()).items as TextItem[]).find((i) => i.str === "Cover")!;
+    expect(cover.transform[4]).toBeLessThan(421);
+  });
+});
