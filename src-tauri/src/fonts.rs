@@ -2,11 +2,16 @@
 //! Windows font that best matches the original, so the UI asks for that
 //! font's file here.
 //!
-//! Read only, and only from the Windows Fonts folder: the UI names a file
-//! from a fixed list of the fonts that come with Windows, never a path, so it
-//! cannot read anything else.
+//! Read only, and only from the Windows Fonts folders (the system one and the
+//! signed-in user's own): the UI names a bare file name, never a path, and
+//! only .ttf/.otf files that are really in one of those folders are read, so
+//! nothing else on the PC can be reached.
 
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
 
 use tauri::ipc::Response;
 
@@ -53,14 +58,50 @@ fn fonts_dir() -> PathBuf {
     root.join("Fonts")
 }
 
-/// The bytes of one Windows font file, named from the list above.
+/// Fonts installed for the signed-in user only (Settings > Fonts, "Install for me").
+fn user_fonts_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Fonts"))
+}
+
+fn font_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![fonts_dir()];
+    dirs.extend(user_fonts_dir());
+    dirs
+}
+
+/// A bare .ttf or .otf file name: no folders, drive letters or "..".
+fn is_font_file_name(file: &str) -> bool {
+    let lower = file.to_ascii_lowercase();
+    !file.is_empty()
+        && file.len() <= 255
+        && !file.contains(['/', '\\', ':', '\0'])
+        && !file.starts_with('.')
+        && (lower.ends_with(".ttf") || lower.ends_with(".otf"))
+}
+
+/// Where an installed font file is: in one of the font folders itself (not
+/// through a link to somewhere else).
+fn find_font(file: &str) -> Option<PathBuf> {
+    if !is_font_file_name(file) {
+        return None;
+    }
+    font_dirs().into_iter().find_map(|dir| {
+        let path = dir.join(file);
+        let real = path.canonicalize().ok()?;
+        let real_dir = dir.canonicalize().ok()?;
+        (real.parent() == Some(real_dir.as_path()) && real.is_file()).then_some(real)
+    })
+}
+
+/// The bytes of one installed font file, by its file name.
 #[tauri::command]
 pub fn system_font(file: String) -> Result<Response, String> {
-    let file = file.to_ascii_lowercase();
-    if !is_allowed(&file) {
-        return Err("That font is not available.".into());
-    }
-    let path = fonts_dir().join(&file);
+    let lower = file.to_ascii_lowercase();
+    let path = if is_allowed(&lower) {
+        fonts_dir().join(&lower)
+    } else {
+        find_font(&file).ok_or_else(|| "That font is not available.".to_string())?
+    };
     let size = std::fs::metadata(&path).map_err(|_| "Font not found.".to_string())?.len();
     if size > MAX_FONT_BYTES {
         return Err("Font file is too large.".into());
@@ -70,6 +111,116 @@ pub fn system_font(file: String) -> Result<Response, String> {
         return Err("Not a font file.".into());
     }
     Ok(Response::new(bytes))
+}
+
+/// One installed font file, as the UI needs it to match a PDF's font.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FontInfo {
+    /// The family name (as Windows shows it, e.g. "Guttman Frank").
+    pub family: String,
+    /// The PostScript name (e.g. "GuttmanFrank-Bold"), what PDFs usually name.
+    pub postscript: String,
+    pub bold: bool,
+    pub italic: bool,
+    /// Has Hebrew letters.
+    pub hebrew: bool,
+    pub file: String,
+}
+
+/// The fonts installed on this PC (system-wide and for this user), read from
+/// each file's name table only: quick even with hundreds of fonts.
+#[tauri::command]
+pub async fn installed_fonts() -> Vec<FontInfo> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut out = Vec::new();
+        for dir in font_dirs() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !is_font_file_name(&name) || !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                    continue;
+                }
+                if let Some(info) = read_font_info(&entry.path(), name) {
+                    out.push(info);
+                }
+            }
+        }
+        out
+    })
+    .await
+    .unwrap_or_default()
+}
+
+const MAX_TABLE: u32 = 1 << 20;
+
+fn read_font_info(path: &Path, file: String) -> Option<FontInfo> {
+    let mut f = File::open(path).ok()?;
+    let mut head = [0u8; 12];
+    f.read_exact(&mut head).ok()?;
+    if !looks_like_font(&head) {
+        return None;
+    }
+    let count = u16::from_be_bytes([head[4], head[5]]).min(64) as usize;
+    let mut dir = vec![0u8; count * 16];
+    f.read_exact(&mut dir).ok()?;
+    let mut table = |tag: &[u8; 4]| -> Option<Vec<u8>> {
+        let rec = dir.chunks_exact(16).find(|r| &r[..4] == tag)?;
+        let offset = u32::from_be_bytes(rec[8..12].try_into().ok()?);
+        let len = u32::from_be_bytes(rec[12..16].try_into().ok()?);
+        if len > MAX_TABLE {
+            return None;
+        }
+        f.seek(SeekFrom::Start(offset as u64)).ok()?;
+        let mut buf = vec![0u8; len as usize];
+        f.read_exact(&mut buf).ok()?;
+        Some(buf)
+    };
+    let names = table(b"name")?;
+    let os2 = table(b"OS/2");
+    let font_head = table(b"head");
+    let (family, subfamily, postscript) = parse_names(&names)?;
+    let mac_style = font_head.as_deref().and_then(|h| h.get(44..46)).map(|b| u16::from_be_bytes([b[0], b[1]])).unwrap_or(0);
+    let fs_selection = os2.as_deref().and_then(|o| o.get(62..64)).map(|b| u16::from_be_bytes([b[0], b[1]])).unwrap_or(0);
+    let sub = subfamily.to_ascii_lowercase();
+    let bold = fs_selection & 0x20 != 0 || mac_style & 1 != 0 || sub.contains("bold");
+    let italic = fs_selection & 1 != 0 || mac_style & 2 != 0 || sub.contains("italic") || sub.contains("oblique");
+    // OS/2 code page bit 5 is Hebrew (1255).
+    let hebrew = os2
+        .as_deref()
+        .filter(|o| u16::from_be_bytes([o[0], o[1]]) >= 1)
+        .and_then(|o| o.get(78..82))
+        .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) & (1 << 5) != 0)
+        .unwrap_or(false);
+    Some(FontInfo { family, postscript, bold, italic, hebrew, file })
+}
+
+/// Family (name 1), subfamily (2) and PostScript name (6), English Windows names preferred.
+fn parse_names(t: &[u8]) -> Option<(String, String, String)> {
+    let u16at = |i: usize| t.get(i..i + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let count = u16at(2)? as usize;
+    let strings = u16at(4)? as usize;
+    // (score, text) per name id.
+    let mut best: [(i32, String); 3] = Default::default();
+    for i in 0..count.min(512) {
+        let r = 6 + i * 12;
+        let (platform, encoding, lang, id, len, off) = (u16at(r)?, u16at(r + 2)?, u16at(r + 4)?, u16at(r + 6)?, u16at(r + 8)? as usize, u16at(r + 10)? as usize);
+        let slot = match id { 1 => 0, 2 => 1, 6 => 2, _ => continue };
+        let Some(raw) = t.get(strings + off..strings + off + len) else { continue };
+        let (score, text) = match (platform, encoding) {
+            (3, 0) | (3, 1) | (0, _) => {
+                let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                (if platform == 3 && lang == 0x409 { 3 } else { 2 }, String::from_utf16_lossy(&units))
+            }
+            (1, 0) => (1, raw.iter().map(|&b| if b.is_ascii() { b as char } else { '?' }).collect()),
+            _ => continue,
+        };
+        if score > best[slot].0 && !text.trim().is_empty() {
+            best[slot] = (score, text.trim().to_string());
+        }
+    }
+    let [(_, family), (_, sub), (_, ps)] = best;
+    (!family.is_empty()).then_some((family, sub, ps))
 }
 
 #[cfg(test)]
@@ -84,6 +235,35 @@ mod tests {
         assert!(!is_allowed("arial.ttf/../../x"));
         assert!(!is_allowed(""));
         assert!(ALLOWED.iter().all(|f| !f.contains(['/', '\\', ':']) && f.ends_with(".ttf")));
+    }
+
+    #[test]
+    fn only_bare_font_file_names() {
+        assert!(is_font_file_name("GuttmanFrank.ttf"));
+        assert!(is_font_file_name("my font.OTF"));
+        assert!(!is_font_file_name("../x.ttf"));
+        assert!(!is_font_file_name(r"..\x.ttf"));
+        assert!(!is_font_file_name(r"C:\x.ttf"));
+        assert!(!is_font_file_name("C:x.ttf"));
+        assert!(!is_font_file_name("..ttf"));
+        assert!(!is_font_file_name("secret.txt"));
+        assert!(!is_font_file_name("x.ttc"));
+        assert!(!is_font_file_name(""));
+        assert!(find_font("../../etc/passwd.ttf").is_none());
+    }
+
+    #[test]
+    fn reads_names_from_a_real_font() {
+        // Any TrueType font on a Linux test machine will do.
+        let candidates = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/freefont/FreeSerif.ttf"];
+        let Some(path) = candidates.iter().map(Path::new).find(|p| p.exists()) else { return };
+        let info = read_font_info(path, "x.ttf".into()).expect("parsed");
+        assert!(!info.family.is_empty());
+        assert!(!info.postscript.is_empty());
+        if info.family == "DejaVu Sans" {
+            assert!(info.bold);
+            assert_eq!(info.postscript, "DejaVuSans-Bold");
+        }
     }
 
     #[test]

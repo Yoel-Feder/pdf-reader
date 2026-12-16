@@ -521,3 +521,5 @@ body.editing .annot.textbox { cursor: move; }
   .print-page.placed { position: relative; display: block; }
   .print-page.placed img { position: absolute; max-width: none; max-height: none; object-fit: fill; }
 }
+.textbox-bar.line-bar { position: static; box-shadow: none; padding: 0 4px; background: transparent; flex: 1 1 0; min-width: 0; }
+.textbox-bar.line-bar .line-bar-hint { font-size: 12px; color: var(--muted, #777); padding: 0 6px; white-space: nowrap; }

@@ -4,6 +4,7 @@ import {
 } from "@cantoo/pdf-lib";
 import type { Annot, Pt, Rgb } from "./annotate";
 import { applyTextBoxes, applyTextEdits, type FontLoader } from "./text-edit-pdf";
+import { setInstalledFonts, type InstalledFont } from "./text-edit";
 
 /** A Windows font file, read by the app from the Windows Fonts folder (see fonts.rs). */
 export const windowsFont: FontLoader = async (file) => {
@@ -11,6 +12,18 @@ export const windowsFont: FontLoader = async (file) => {
   const data = await invoke<ArrayBuffer>("system_font", { file });
   return new Uint8Array(data);
 };
+
+let fontList: Promise<void> | null = null;
+/** Learn which fonts are installed (once a session), so edits can use the PDF's own font. */
+export function loadInstalledFonts(): Promise<void> {
+  fontList ??= (async () => {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      setInstalledFonts((await invoke<InstalledFont[]>("installed_fonts")) ?? []);
+    } catch { /* not in the app: the fixed list of Windows fonts only */ }
+  })();
+  return fontList;
+}
 
 /** A PDF dictionary written as a plain object (what pdf-lib's context.obj takes). */
 type Dict = NonNullable<Parameters<PDFDocument["context"]["flateStream"]>[1]>;
@@ -132,6 +145,7 @@ export async function unprotectPdf(bytes: Uint8Array): Promise<Uint8Array> {
 /** Add the annotations to the PDF in `bytes` and return the new file. */
 export async function buildPdf(bytes: Uint8Array, annots: Annot[], fonts: FontLoader = windowsFont): Promise<Uint8Array> {
   const pdf = await loadForEditing(bytes);
+  if (fonts === windowsFont) await loadInstalledFonts();
   // Changed text first: it rewrites the page content that the rest draws on top of.
   await applyTextEdits(pdf, annots, fonts);
   // New text boxes, as real text in the page.

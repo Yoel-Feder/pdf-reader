@@ -5,7 +5,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import type { Annot } from "./annotate";
 import { buildPdf } from "./save-pdf";
-import { coverBox, findRun, fontFile, matchFont, removeBox } from "./text-edit";
+import { coverBox, findRun, fontFile, installedFamily, matchFont, removeBox, type InstalledFont } from "./text-edit";
 import { bidiRuns } from "./text-edit-pdf";
 
 async function items(bytes: Uint8Array) {
@@ -23,6 +23,29 @@ describe("matchFont", () => {
     expect(matchFont({ baseFont: "Helvetica", serif: false, fixedPitch: false, bold: false, italic: false }).family).toBe("Arial");
     expect(matchFont({ baseFont: "Unknown", serif: true, fixedPitch: false, bold: false, italic: false }).family).toBe("Times New Roman");
     expect(matchFont(null, "monospace").family).toBe("Courier New");
+  });
+
+  it("picks a Hebrew font for Hebrew text in an unknown serif font", () => {
+    const facts = { baseFont: "ABCDEF+Unknown", serif: true, fixedPitch: false, bold: false, italic: false };
+    expect(matchFont(facts, undefined, true, []).family).toBe("Frank Ruehl");
+    const onlyDavid = [{ family: "David", postscript: "David", bold: false, italic: false, hebrew: true, file: "david.ttf" }];
+    expect(matchFont(facts, undefined, true, onlyDavid).family).toBe("David");
+    expect(matchFont({ ...facts, baseFont: "FrankRuehl-Bold" }, undefined, true, []).family).toBe("Frank Ruehl");
+  });
+
+  it("uses the PDF's own font when it is installed", () => {
+    const list: InstalledFont[] = [
+      { family: "Guttman Frank", postscript: "GuttmanFrank", bold: false, italic: false, hebrew: true, file: "gfrank.ttf" },
+      { family: "Guttman Frank", postscript: "GuttmanFrank-Bold", bold: true, italic: false, hebrew: true, file: "gfrankbd.ttf" },
+      { family: "Guttman", postscript: "Guttman", bold: false, italic: false, hebrew: true, file: "guttman.ttf" },
+    ];
+    expect(installedFamily("ABCDEF+GuttmanFrank-Bold", list)).toBe("Guttman Frank");
+    expect(installedFamily("GuttmanFrank,Bold", list)).toBe("Guttman Frank");
+    expect(installedFamily("Nothing", list)).toBeNull();
+    const choice = matchFont({ baseFont: "XYZABC+GuttmanFrank-Bold", serif: true, fixedPitch: false, bold: true, italic: false }, undefined, true, list);
+    expect(choice).toEqual({ family: "Guttman Frank", bold: true, italic: false });
+    expect(fontFile(choice, list)).toBe("gfrankbd.ttf");
+    expect(fontFile({ family: "Guttman Frank", bold: false, italic: true }, list)).toBe("gfrank.ttf");
   });
 
   it("names the font file", () => {
@@ -97,7 +120,34 @@ describe("saving a text edit", () => {
     const fonts = async () => new Uint8Array(readFileSync(ttf));
     const out = await buildPdf(bytes, [edit("שלום עולם", "Thank you", 50, 115, 680, 14)], fonts);
     const after = (await items(out)).map((i) => i.str).join("|");
-    expect(after).toContain("שלום");
+    expect(after).toContain("שלום עולם");
     expect(after).not.toContain("Thank you");
   });
+
+  it.runIf(existsSync(ttf))("writes Hebrew the right way round with a font that has no layout tables", async () => {
+    // Many Hebrew fonts have no GSUB/GPOS tables; fontkit then leaves the
+    // letters in reading order, and the line used to come out backwards.
+    const bytes = await sample();
+    const plain = withoutTables(new Uint8Array(readFileSync(ttf)), ["GSUB", "GPOS", "GDEF", "morx"]);
+    const out = await buildPdf(bytes, [edit("שלום עולם", "Thank you", 50, 115, 680, 14)], async () => plain);
+    const after = (await items(out)).map((i) => i.str).join("|");
+    expect(after).toContain("שלום עולם");
+  });
 });
+
+/** A copy of a TrueType font without some of its tables. */
+function withoutTables(font: Uint8Array, drop: string[]): Uint8Array {
+  const v = new DataView(font.buffer, font.byteOffset, font.byteLength);
+  const n = v.getUint16(4);
+  const keep: { tag: string; rec: Uint8Array }[] = [];
+  for (let i = 0; i < n; i++) {
+    const rec = font.slice(12 + i * 16, 28 + i * 16);
+    const tag = String.fromCharCode(...rec.slice(0, 4));
+    if (!drop.includes(tag)) keep.push({ tag, rec });
+  }
+  const out = font.slice();
+  const o = new DataView(out.buffer);
+  o.setUint16(4, keep.length);
+  keep.forEach(({ rec }, i) => out.set(rec, 12 + i * 16));
+  return out;
+}

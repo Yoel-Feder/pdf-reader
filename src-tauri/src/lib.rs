@@ -314,6 +314,7 @@ pub fn run() {
             recent::allow_recent,
             update::set_unsaved,
             fonts::system_font,
+            fonts::installed_fonts,
             word::word_to_pdf,
             print::list_printers,
             print::print_now,
