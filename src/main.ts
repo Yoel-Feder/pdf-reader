@@ -385,7 +385,9 @@ async function renderPage(n: number) {
       annotationCanvasMap,
     }).promise;
     if (!still() || !div.isConnected) return;
-    div.replaceChildren(canvas);
+    // Keep an open editor (text box, line edit, note) so a late re-render doesn't close it mid-typing.
+    const open = [...div.querySelectorAll(":scope > .text-edit, :scope > .textbox-bar, :scope > .annot-pop")];
+    div.replaceChildren(canvas, ...open);
     canvas = null; // the page owns this bitmap now
     renderAnnotLayer(n, div, viewport);
     try {

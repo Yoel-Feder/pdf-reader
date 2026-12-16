@@ -104,6 +104,12 @@ export const FONT_FILES: Record<string, [string, string, string, string]> = {
   "Candara": ["candara", "candarab", "candarai", "candaraz"],
   "Impact": ["impact", "impact", "impact", "impact"],
   "Lucida Console": ["lucon", "lucon", "lucon", "lucon"],
+  // Hebrew fonts (Windows' Hebrew supplemental fonts).
+  "David": ["david", "davidbd", "david", "davidbd"],
+  "Frank Ruehl": ["frank", "frank", "frank", "frank"],
+  "Miriam": ["mriam", "mriam", "mriam", "mriam"],
+  "Gisha": ["gisha", "gishabd", "gisha", "gishabd"],
+  "Narkisim": ["nrkis", "nrkis", "nrkis", "nrkis"],
 };
 
 /** Name fragments (lower case, no spaces) and the Windows family that looks like them. */
@@ -213,4 +219,57 @@ export function sampleColors(canvas: HTMLCanvasElement, box: { left: number; top
   }
   const norm = (c: Rgb): Rgb => c.map((v) => Math.round((v / 255) * 1000) / 1000) as Rgb;
   return { text: norm(text), bg: norm(bg) };
+}
+
+// --- "add a line here" ------------------------------------------------------------
+
+/** A new line placed under existing text, made to look like part of it. */
+export interface LineBelow {
+  /** The line it continues (for the font and colour). */
+  run: Run;
+  /** Left and right edges of the text column, and the new line's baseline (PDF space). */
+  x0: number;
+  x1: number;
+  baseline: number;
+  /** True if the next line below is closer than one line: the new text will overlap it. */
+  crowded: boolean;
+}
+
+/**
+ * If (x, y) is just under a line of text (within two lines' height and
+ * inside its column), where a new line continuing it would go.
+ */
+export function lineBelow(items: TextItem[], x: number, y: number, styles: Record<string, { fontFamily?: string }> = {}): LineBelow | null {
+  const flat = flatItems(items).filter((it) => it.str.trim());
+  // Baselines of whole lines, top to bottom.
+  const lines: { baseline: number; size: number; x0: number; x1: number }[] = [];
+  for (const it of [...flat].sort((a, b) => b.baseline - a.baseline)) {
+    const l = lines.find((q) => Math.abs(q.baseline - it.baseline) < 0.3 * Math.min(q.size, it.size));
+    if (l) { l.x0 = Math.min(l.x0, it.x0); l.x1 = Math.max(l.x1, it.x1); l.size = Math.max(l.size, it.size); }
+    else lines.push({ baseline: it.baseline, size: it.size, x0: it.x0, x1: it.x1 });
+  }
+  lines.sort((a, b) => b.baseline - a.baseline);
+  const near = lines.filter((l) => l.baseline > y && l.baseline - y < 2.2 * l.size && x >= l.x0 - 2 * l.size && x <= l.x1 + 2 * l.size);
+  const above = near[near.length - 1];
+  if (!above) return null;
+  const run = findRun(items, (above.x0 + above.x1) / 2, above.baseline + 0.3 * above.size, styles)
+    ?? findRun(items, above.x0 + 1, above.baseline + 0.3 * above.size, styles);
+  if (!run) return null;
+  // The column: lines just above in the same size that start at the same place.
+  const i = lines.indexOf(above);
+  let x0 = above.x0, x1 = above.x1, spacing = 0;
+  for (let k = i - 1, prev = above; k >= 0 && i - k <= 6; k--) {
+    const l = lines[k];
+    const gap = l.baseline - prev.baseline;
+    if (Math.abs(l.size - above.size) > 0.15 * above.size || gap > 2 * above.size || (spacing && Math.abs(gap - spacing) > 0.2 * above.size)) break;
+    if (Math.abs(l.x0 - above.x0) > above.size && Math.abs(l.x1 - above.x1) > above.size) break;
+    spacing ||= gap;
+    x0 = Math.min(x0, l.x0); x1 = Math.max(x1, l.x1);
+    prev = l;
+  }
+  if (!spacing) spacing = 1.2 * above.size;
+  const baseline = above.baseline - spacing;
+  const below = lines[i + 1];
+  const crowded = !!below && below.baseline > baseline - 0.8 * above.size && below.x1 > x0 && below.x0 < x1;
+  return { run, x0, x1, baseline, crowded };
 }
