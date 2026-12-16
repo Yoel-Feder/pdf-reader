@@ -48,6 +48,16 @@ export function bidiRuns(text: string): { text: string; rtl: boolean }[] {
 
 const MIRROR: Record<string, string> = { "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<" };
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * A right-to-left run reversed for drawing left to right: letter by letter,
+ * each with its vowel points and marks kept after it, brackets mirrored.
+ */
+export function visualOrder(text: string): string {
+  return [...graphemes.segment(text)].map((g) => MIRROR[g.segment] ?? g.segment).reverse().join("");
+}
+
 // --- writing --------------------------------------------------------------------
 
 /** Gets a Windows font file's bytes (null when it isn't available). */
@@ -124,7 +134,7 @@ export class Fonts {
    */
   glyphOrder(text: string, rtl: boolean, font: PDFFont): string {
     if (!rtl || (RTL_CHAR.test(text) && this.ordersRtl.get(font))) return text;
-    return [...text].reverse().map((c) => MIRROR[c] ?? c).join("");
+    return visualOrder(text);
   }
 }
 

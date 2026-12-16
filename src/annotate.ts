@@ -1,7 +1,7 @@
 import type { PageViewport, PDFPageProxy } from "pdfjs-dist";
 import { mergeLines, type Box } from "./merge-lines";
 import { askSignature, renderText, type InkImage } from "./sign";
-import { coverBox, findRun, FONT_FILES, installedFonts, lineBelow, matchFont, pageText, removeBox, runFont, sampleColors } from "./text-edit";
+import { coverBox, findRun, FONT_FILES, installedFamily, installedFonts, lineBelow, matchFont, pageText, removeBox, runFont, sampleColors } from "./text-edit";
 import { boxHeight, boxWidth, cssFamily, lineAlign, startsRtl, wrapLines, LINE_HEIGHT, FIRST_BASELINE, PAD, TEXTBOX_FONTS, type TextBox, type TextBoxStyle, type Align } from "./textbox";
 
 export { mergeLines };
@@ -236,7 +236,7 @@ let pop: HTMLDivElement | null = null;
 let closingPress: PointerEvent | null = null;
 /** Closes the open editor (line edit, text box, typed text), keeping what was typed. */
 let closeEditor: (() => void) | null = null;
-function commitOpenEditor() {
+export function commitOpenEditor() {
   const close = closeEditor;
   closeEditor = null;
   close?.();
@@ -784,7 +784,13 @@ async function openLineEditor(n: number, at: Pt | null, existing: Annot | null) 
       font: matchFont(facts, run.generic, HEBREW.test(run.text)), rtl: run.rtl, remove: box, cover, bg: colors.bg,
     };
     color = colors.text;
-    host.setStatus(`${e.font.family}${e.font.bold ? " Bold" : ""}${e.font.italic ? " Italic" : ""}, ${Math.round(e.size * 10) / 10} pt. Enter to finish, Esc to cancel.`);
+    const used = `${e.font.family}${e.font.bold ? " Bold" : ""}${e.font.italic ? " Italic" : ""}, ${Math.round(e.size * 10) / 10} pt`;
+    // Say so when the PDF's own font isn't on this PC (embedded fonts are only partial copies).
+    const own = (facts?.baseFont ?? "").replace(/^[A-Z]{6}\+/, "");
+    const missing = own && installedFonts().length > 0 && !installedFamily(own);
+    host.setStatus(missing
+      ? `This text's font, ${own}, isn't installed on this PC, so Folio is using ${used}. You can pick another font in the toolbar.`
+      : `${used}. Enter to finish, Esc to cancel.`);
   }
   // The page may have been redrawn (zoom, resize) while the font was looked up.
   const pageEl = pageDiv(n);
@@ -838,6 +844,8 @@ function openInput(n: number, div: HTMLElement, vp: PageViewport, list: Edits, e
     const restyled = font.family !== base.font.family || font.bold !== base.font.bold || font.italic !== base.font.italic || style.size !== base.size;
     if (existing?.edit) {
       if (text === existing.edit.text && !restyled) return;
+      // Typed back to how it was: no change left.
+      if (text === existing.edit.original && !restyled) { list.remove(existing.id); changed([n]); return; }
       list.checkpoint();
       existing.edit = { ...existing.edit, text, font, size: style.size };
     } else {
@@ -1338,7 +1346,10 @@ async function addLineHere(n: number, at: Pt): Promise<boolean> {
   const vp = viewports.get(n);
   if (!vp || screenAngle(vp) !== 0) return false;
   const { run } = below;
-  const facts = await runFont(host.docBytes(), n - 1, run).catch(() => null);
+  const [facts] = await Promise.all([
+    runFont(host.docBytes(), n - 1, run).catch(() => null),
+    import("./save-pdf").then((m) => m.loadInstalledFonts()),
+  ]);
   const font = matchFont(facts, run.generic, HEBREW.test(run.text));
   const now = pageDiv(n), nowVp = viewports.get(n);
   const canvas = now?.querySelector("canvas");

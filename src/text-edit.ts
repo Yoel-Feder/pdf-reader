@@ -116,7 +116,7 @@ export const FONT_FILES: Record<string, [string, string, string, string]> = {
 const LOOKALIKES: [RegExp, string][] = [
   // Hebrew fonts first: their names can contain "arial" or "times" too.
   [/david/, "David"],
-  [/frankruehl|frankruhl|guttmanfrank|frank/, "Frank Ruehl"],
+  [/frankruehl|frankruhl|guttmanfrank/, "Frank Ruehl"],
   [/miriam|mriam/, "Miriam"],
   [/narkis/, "Narkisim"],
   [/gisha/, "Gisha"],

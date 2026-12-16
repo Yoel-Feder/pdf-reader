@@ -97,8 +97,11 @@ fn find_font(file: &str) -> Option<PathBuf> {
 #[tauri::command]
 pub fn system_font(file: String) -> Result<Response, String> {
     let lower = file.to_ascii_lowercase();
-    let path = if is_allowed(&lower) {
-        fonts_dir().join(&lower)
+    // Windows' own fonts by their fixed names; any other installed font (or one
+    // of those installed only for this user) must be found in a font folder.
+    let system = fonts_dir().join(&lower);
+    let path = if is_allowed(&lower) && system.is_file() {
+        system
     } else {
         find_font(&file).ok_or_else(|| "That font is not available.".to_string())?
     };
@@ -166,9 +169,10 @@ fn read_font_info(path: &Path, file: String) -> Option<FontInfo> {
     f.read_exact(&mut dir).ok()?;
     let mut table = |tag: &[u8; 4]| -> Option<Vec<u8>> {
         let rec = dir.chunks_exact(16).find(|r| &r[..4] == tag)?;
+        // (A table too short to hold anything is treated as missing.)
         let offset = u32::from_be_bytes(rec[8..12].try_into().ok()?);
         let len = u32::from_be_bytes(rec[12..16].try_into().ok()?);
-        if len > MAX_TABLE {
+        if !(4..=MAX_TABLE).contains(&len) {
             return None;
         }
         f.seek(SeekFrom::Start(offset as u64)).ok()?;
@@ -188,7 +192,7 @@ fn read_font_info(path: &Path, file: String) -> Option<FontInfo> {
     // OS/2 code page bit 5 is Hebrew (1255).
     let hebrew = os2
         .as_deref()
-        .filter(|o| u16::from_be_bytes([o[0], o[1]]) >= 1)
+        .filter(|o| o.get(0..2).is_some_and(|v| u16::from_be_bytes([v[0], v[1]]) >= 1))
         .and_then(|o| o.get(78..82))
         .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) & (1 << 5) != 0)
         .unwrap_or(false);
@@ -264,6 +268,40 @@ mod tests {
             assert!(info.bold);
             assert_eq!(info.postscript, "DejaVuSans-Bold");
         }
+    }
+
+    /// A tiny font file: just a name table (family "Test") and an OS/2 table of `os2_len` bytes.
+    fn tiny_font(os2_len: usize) -> Vec<u8> {
+        let family: Vec<u8> = "Test".encode_utf16().flat_map(|u| u.to_be_bytes()).collect();
+        let mut name = vec![0, 0, 0, 1, 0, 18];
+        name.extend([0, 3, 0, 1, 0x04, 0x09, 0, 1, 0, family.len() as u8, 0, 0]);
+        name.extend(&family);
+        let mut f = vec![0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0];
+        let name_off = 12 + 2 * 16;
+        let os2_off = name_off + name.len();
+        for (tag, off, len) in [(b"name", name_off, name.len()), (b"OS/2", os2_off, os2_len)] {
+            f.extend(tag);
+            f.extend([0; 4]);
+            f.extend((off as u32).to_be_bytes());
+            f.extend((len as u32).to_be_bytes());
+        }
+        f.extend(&name);
+        f.extend(vec![0; os2_len]);
+        f
+    }
+
+    #[test]
+    fn broken_tables_do_not_panic() {
+        let dir = std::env::temp_dir().join(format!("folio-font-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for len in [0, 1, 2, 3, 70, 100] {
+            let path = dir.join(format!("t{len}.ttf"));
+            std::fs::write(&path, tiny_font(len)).unwrap();
+            let info = read_font_info(&path, "t.ttf".into()).expect("name table read");
+            assert_eq!(info.family, "Test");
+            assert!(!info.hebrew);
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

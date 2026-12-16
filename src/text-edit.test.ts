@@ -6,7 +6,7 @@ import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import type { Annot } from "./annotate";
 import { buildPdf } from "./save-pdf";
 import { coverBox, findRun, fontFile, installedFamily, matchFont, removeBox, type InstalledFont } from "./text-edit";
-import { bidiRuns } from "./text-edit-pdf";
+import { bidiRuns, visualOrder } from "./text-edit-pdf";
 
 async function items(bytes: Uint8Array) {
   const doc = await getDocument({ data: bytes.slice(), useWorkerFetch: false }).promise;
@@ -46,6 +46,7 @@ describe("matchFont", () => {
     expect(choice).toEqual({ family: "Guttman Frank", bold: true, italic: false });
     expect(fontFile(choice, list)).toBe("gfrankbd.ttf");
     expect(fontFile({ family: "Guttman Frank", bold: false, italic: true }, list)).toBe("gfrank.ttf");
+    expect(matchFont({ baseFont: "FranklinGothic-Book", serif: false, fixedPitch: false, bold: false, italic: false }, undefined, false, []).family).toBe("Arial");
   });
 
   it("names the font file", () => {
@@ -66,6 +67,15 @@ describe("bidiRuns", () => {
       { text: "2024", rtl: false },
       { text: "שלום ", rtl: true },
     ]);
+  });
+});
+
+describe("visualOrder", () => {
+  it("reverses letters but keeps vowel points with their letter", () => {
+    expect(visualOrder("שלום")).toBe("םולש");
+    // שָׁ (shin + qamats + shin dot) stays one unit, after reversal too.
+    expect(visualOrder("שָׁלוֹם")).toBe("םוֹלשָׁ");
+    expect(visualOrder("(א)")).toBe("(א)");
   });
 });
 
