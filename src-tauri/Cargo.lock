@@ -2354,6 +2354,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "webview2-com",
  "windows",
  "windows-collections",
  "windows-future",

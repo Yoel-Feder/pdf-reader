@@ -12,8 +12,8 @@ export interface BookletHost {
   name(): string;
   /** Runs one task at a time with the toolbar's action buttons disabled. */
   run(task: () => Promise<void>, what: string): Promise<void>;
-  /** Prints a PDF (the booklet sheets), only the given sheet sides. */
-  print(bytes: Uint8Array, pages: number[] | undefined, size: string): Promise<void>;
+  /** Prints a PDF (the booklet sheets), only the given sheet sides. False if the user cancelled. */
+  print(bytes: Uint8Array, pages: number[], options: { paper: Paper; orientation: "landscape"; duplex: "one" | "short"; note: string }): Promise<boolean>;
   /** Asks where to save and writes the PDF; returns the path or null if cancelled. */
   save(bytes: Uint8Array, suggestedName: string): Promise<string | null>;
   setStatus(text: string): void;
@@ -108,11 +108,20 @@ export function initBookletDialog(host: BookletHost) {
     dialog.close();
     await host.run(async () => {
       const booklet = await build(o);
-      const size = `${o.paper === "a4" ? "A4" : "letter"} landscape`;
-      let pages = which === "all" ? undefined : sides(booklet.sheets, which === "backs");
-      if (which === "backs" && reverse.checked) pages = pages!.reverse();
-      await host.print(booklet.bytes, pages, size);
-      if (which === "fronts") {
+      let pages = which === "all" ? Array.from({ length: booklet.sheets * 2 }, (_, i) => i + 1) : sides(booklet.sheets, which === "backs");
+      if (which === "backs" && reverse.checked) pages = pages.reverse();
+      const what = which === "all" ? "Booklet" : which === "fronts" ? "Booklet, fronts" : "Booklet, backs";
+      const printed = await host.print(booklet.bytes, pages, {
+        paper: o.paper,
+        orientation: "landscape",
+        // Both sides: flip on the short edge, so the backs are not upside down.
+        duplex: which === "all" ? "short" : "one",
+        note: `${what}: ${booklet.sheets} sheet${booklet.sheets === 1 ? "" : "s"} of paper, folded in half`,
+      });
+      if (!printed) {
+        host.setStatus("");
+        if (which === "backs") dialog.showModal();
+      } else if (which === "fronts") {
         host.setStatus("When the fronts are printed, put the stack back in the tray to print on the other side, then click Print backs. Not sure which way round? Try the first sheet on its own first.");
         backsBtn.hidden = false;
         update();

@@ -1135,8 +1135,8 @@ function print() {
     }
     try {
       const { printDocument } = await import("./print");
-      await printDocument(target, (n, total) => setStatus(`Preparing to print: page ${n} of ${total}…`));
-      setStatus("");
+      const printed = await printDocument(target, (n, total) => setStatus(`Preparing to print: page ${n} of ${total}…`), { current: currentPage() });
+      setStatus(printed === "sent" ? "Sent to the printer." : "");
     } finally {
       void temp?.loadingTask.destroy();
     }
@@ -1211,12 +1211,13 @@ const openBooklet = initBookletDialog({
   bytes: () => currentBytes(active!),
   name: () => active?.name ?? "document.pdf",
   run: (task, what) => runExclusive(task, what),
-  print: async (bytes, pages, size) => {
+  print: async (bytes, pages, options) => {
     const sheets = await openDocument(bytes);
     try {
       const { printDocument } = await import("./print");
-      await printDocument(sheets, (n, total) => setStatus(`Preparing to print: sheet side ${n} of ${total}…`), { pages, size });
+      const printed = await printDocument(sheets, (n, total) => setStatus(`Preparing to print: sheet side ${n} of ${total}…`), { pages, ...options });
       setStatus("");
+      return printed !== null;
     } finally {
       void sheets.loadingTask.destroy();
     }

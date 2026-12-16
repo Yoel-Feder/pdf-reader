@@ -484,3 +484,40 @@ body.editing .annot.textbox { cursor: move; }
 .textbox-bar [aria-pressed="true"].tb-bold, .textbox-bar [aria-pressed="true"].tb-italic { background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .tb-swatches { display: inline-flex; gap: 2px; }
 .textbox-bar .annot-delete { margin-left: 2px; }
+
+/* Print window: the whole sheet always fits in the preview */
+#print-dialog {
+  width: min(1100px, 96vw); height: min(780px, 94vh); max-width: none; max-height: none; padding: 0;
+  border: none; border-radius: 16px; box-shadow: var(--shadow); background: var(--surface); color: var(--ink); overflow: hidden;
+}
+#print-dialog[open] { display: flex; }
+#print-dialog::backdrop { background: rgba(20, 16, 24, 0.35); }
+.print-preview-pane { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; background: var(--control); overflow: hidden; }
+.print-sheet { position: relative; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); overflow: hidden; flex: none; }
+#print-preview { position: absolute; }
+.print-settings { width: 300px; flex: none; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; }
+.print-settings h2 { margin: 0 0 6px; font-size: 17px; }
+.print-settings .create-help { margin: 0 0 4px; }
+.print-settings .create-help:empty { display: none; }
+.print-settings .field select, .print-settings .field input {
+  display: block; width: 100%; height: 36px; margin-top: 4px; padding: 0 8px; font: inherit; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink);
+}
+.print-settings .check { margin: 2px 0; }
+.print-settings .field-title { margin: 0 0 2px; }
+#print-pages-row { margin-bottom: 8px; }
+#print-pages-row[hidden] { display: none; }
+#print-range { height: 30px; flex: 1; min-width: 0; padding: 0 8px; font: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+#print-range[aria-invalid] { border-color: #c62828; }
+.print-nav { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; font-size: 13px; color: var(--muted); }
+.print-nav span { flex: 1; text-align: center; }
+.print-nav button { width: 32px; height: 30px; border: none; border-radius: 8px; background: var(--control); color: var(--ink); cursor: pointer; font-size: 18px; line-height: 1; }
+.print-nav button:disabled { opacity: .4; cursor: default; }
+#print-system { align-self: flex-start; margin: 8px 0 0; padding: 0; border: none; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; }
+#print-system:hover { text-decoration: underline; }
+.print-settings .sign-actions { margin-top: auto; padding-top: 12px; position: sticky; bottom: -18px; padding-bottom: 18px; margin-bottom: -18px; background: var(--surface); }
+.print-settings .field { margin-bottom: 8px; }
+@media print {
+  .print-page.placed { position: relative; display: block; }
+  .print-page.placed img { position: absolute; max-width: none; max-height: none; object-fit: fill; }
+}
