@@ -10,7 +10,7 @@ Built with [Tauri 2](https://tauri.app) (small native Windows app using the buil
 | --- | --- |
 | Open a PDF (button, `Ctrl+O`, or drag and drop) | ✅ Done |
 | Continuous scroll, page jump, prev/next, `PgUp`/`PgDn` | ✅ Done |
-| Zoom in/out (`Ctrl +` / `Ctrl -`, `Ctrl` + mouse wheel or touchpad pinch, centred on the pointer), fit to width | ✅ Done |
+| Opens on a whole page (Fit page, `Ctrl+0`): the mouse wheel turns one page at a time until you zoom. Fit width (`Ctrl+2`). Zoom in/out (`Ctrl +` / `Ctrl -`, `Ctrl` + mouse wheel or touchpad pinch, centred on the pointer) | ✅ Done |
 | Select and copy text (`Ctrl+C`) | ✅ Done |
 | Find in document (`Ctrl+F`, `Enter`/`F3` for next), every match highlighted | ✅ Done |
 | Sidebar with page thumbnails and the PDF's bookmarks (`F4`) | ✅ Done |
